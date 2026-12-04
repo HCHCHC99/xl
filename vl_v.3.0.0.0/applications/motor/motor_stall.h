@@ -88,6 +88,7 @@
 #include <rtthread.h>
 
 #include "motor.h"
+#include "../config/protect_cfg.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -101,17 +102,17 @@ extern "C" {
  *   额定 3000r/min、额定电流 37A
  * 全部为 0.1A / 整数 r/min 单位，禁浮点（Q-63 未批准）。
  * ============================================================ */
-#define STALL_DEF_OC3_A10           (550U)      /* 55.0 A */
-#define STALL_DEF_OC3_MS            (10U)
-#define STALL_DEF_OC2_A10           (520U)      /* 52.0 A */
-#define STALL_DEF_OC2_MS            (100U)
-#define STALL_DEF_OC1_A10           (480U)      /* 48.0 A（2026-12-03 梯度 48/52/55） */
-#define STALL_DEF_OC1_MS            (500U)
-#define STALL_DEF_LOW_RPM           (36U)       /* 低于 36 r/min */
-#define STALL_DEF_LOW_MS            (2500U)     /* 持续 2.5 s */
-#define STALL_DEF_EN_MIN_A10        (50U)       /* 5.0 A 门控 */
-#define STALL_DEF_MOTOR_RATED_A10   (370U)      /* 37.0 A */
-#define STALL_DEF_AUTO_CLEAR_MS     (0U)        /* 0 = 立即清除 */
+#define STALL_DEF_OC3_A10           PRT_FOC_STALL_OC3_A10      /* 55.0 A */
+#define STALL_DEF_OC3_MS            PRT_FOC_STALL_OC3_MS       /* 10 ms */
+#define STALL_DEF_OC2_A10           PRT_FOC_STALL_OC2_A10      /* 52.0 A */
+#define STALL_DEF_OC2_MS            PRT_FOC_STALL_OC2_MS       /* 100 ms */
+#define STALL_DEF_OC1_A10           PRT_FOC_STALL_OC1_A10      /* 48.0 A */
+#define STALL_DEF_OC1_MS            PRT_FOC_STALL_OC1_MS       /* 500 ms */
+#define STALL_DEF_LOW_RPM           PRT_FOC_STALL_LOW_RPM      /* 低于 36 r/min */
+#define STALL_DEF_LOW_MS            PRT_FOC_STALL_LOW_MS       /* 持续 2.5 s */
+#define STALL_DEF_EN_MIN_A10        PRT_FOC_STALL_EN_MIN_A10   /* 5.0 A 门控 */
+#define STALL_DEF_MOTOR_RATED_A10   PRT_FOC_STALL_MOTOR_RATED_A10 /* 37.0 A */
+#define STALL_DEF_AUTO_CLEAR_MS     PRT_FOC_STALL_AUTO_CLEAR_MS  /* 0 = 立即清除 */
 
 /* 20kHz 采样率：1ms = 20 个样本点 */
 /* 每毫秒的电流采样点数，直接跟随 cfg_foc_table.h 选中的 PWM 频率。

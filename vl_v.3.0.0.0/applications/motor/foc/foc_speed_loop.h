@@ -15,6 +15,7 @@
 #include <stdint.h>
 
 #include "pid_ctrl.h"
+#include "../../config/protect_cfg.h"
 
 /* 速度环执行周期：20 拍 = 1ms（20kHz） */
 #define SPD_CTRL_DIV                (20u)
@@ -29,14 +30,14 @@
 #define SPD_AW_MASK_INIT            (PID_AW_CLAMP | PID_AW_BACK_CALC)
 #define SPD_AW_COND_THR_INIT        (0.0f)
 
-#define SPD_IQ_LIMIT_MA_INIT        (37000.0f)   /* 额定 37A（原 3400 是小电机遗留值） */
-#define SPD_ITERM_MAX_MA_INIT       (37000.0f)   /* 随额定提到 37A，否则积分只能给 2A，稳态拉不动负载 */
+#define SPD_IQ_LIMIT_MA_INIT        PRT_FOC_SPD_IQ_LIMIT_MA
+#define SPD_ITERM_MAX_MA_INIT       PRT_FOC_SPD_ITERM_MAX_MA
 
 #define SPD_FF_MA_INIT              (200.0f)
 #define SPD_FF_DEADBAND_RPM         (2.0f)
 
-#define SPD_ACCEL_RPM_S_INIT        (1000.0f)
-#define SPD_TARGET_MAX_RPM          (2600.0f)   /* 实测最高 2600 rpm（原 7800 是别的电机） */
+#define SPD_ACCEL_RPM_S_INIT        PRT_FOC_SPD_ACCEL_RPM_S
+#define SPD_TARGET_MAX_RPM          PRT_FOC_SPD_MAX_RPM
 #define SPD_FB_ALPHA                (0.5f)
 #define SPD_ENC_DELTA_CLAMP         (36)
 

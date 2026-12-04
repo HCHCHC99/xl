@@ -34,6 +34,7 @@
 #define __SYS_CONFIG_H
 
 #include <stdint.h>
+#include "protect_cfg.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -347,18 +348,18 @@ typedef enum {
 /* --- 0x06xx 举升传感器阈值默认值（P5 / B-6，2026-11-23）--------
  * 依据：xl.xlsx TC-FLT-001~004（4800/4400/250/520 mV，各 2.5 s 注入、2 s 后动作）。
  * 进/出各一对阈值构成迟滞，避免在门限附近来回抖。 */
-#define CFG_DEF_LIFT_SENS_HI_ENTER_MV   4800
-#define CFG_DEF_LIFT_SENS_HI_EXIT_MV    4400
-#define CFG_DEF_LIFT_SENS_LO_ENTER_MV    250
-#define CFG_DEF_LIFT_SENS_LO_EXIT_MV     520
-#define CFG_DEF_LIFT_SENS_CONFIRM_MS    2000
-#define CFG_DEF_LIFT_SENS_RECOVER_MS    2000
+#define CFG_DEF_LIFT_SENS_HI_ENTER_MV   PRT_LIFT_SENS_HI_ENTER_MV
+#define CFG_DEF_LIFT_SENS_HI_EXIT_MV    PRT_LIFT_SENS_HI_EXIT_MV
+#define CFG_DEF_LIFT_SENS_LO_ENTER_MV   PRT_LIFT_SENS_LO_ENTER_MV
+#define CFG_DEF_LIFT_SENS_LO_EXIT_MV    PRT_LIFT_SENS_LO_EXIT_MV
+#define CFG_DEF_LIFT_SENS_CONFIRM_MS    PRT_LIFT_SENS_CONFIRM_MS
+#define CFG_DEF_LIFT_SENS_RECOVER_MS    PRT_LIFT_SENS_RECOVER_MS
 
 /* --- 0x06xx 限位保持 / 0x0B07 过零停车（P6 / B-7、B-8，2026-11-23）---
  * 依据：xl.xlsx TC-MAN-008 / TC-ANG-009/010（到限位后阀继续输出 5 s）；
  *       TC-MAN-004（手动到 0° 停车，松开重按才继续）。 */
-#define CFG_DEF_LIFT_HOLD_MS            5000
-#define CFG_DEF_SWING_ZERO_STOP            1
+#define CFG_DEF_LIFT_HOLD_MS            PRT_LIFT_HOLD_MS
+#define CFG_DEF_SWING_ZERO_STOP         PRT_SWING_ZERO_STOP
 
 /* --- 0x0B02~0x0B06 欠压 / 下电存档（2026-11-20）----------------
  * 依据：业务.md §13.6-A。全部放 SYSTEM 慢区（s_system_ids[]）。
@@ -367,11 +368,11 @@ typedef enum {
 /* 欠压判定（2026-11-24 用户裁定：进入 11.0 V / 恢复 11.5 V，迟滞 500 mV）
  * 注意：改这里只影响"出厂默认"。已落盘设备 Flash 里仍是旧值，
  *       需 `t_cfg set uv_recover_mv 11500 save` 后重启，或全片擦除后烧录。 */
-#define CFG_DEF_UV_ENTER_MV       11000   /* 欠压判定门限 mV */
-#define CFG_DEF_UV_RECOVER_MV     11500   /* 恢复门限 mV（迟滞，> 进入门限） */
-#define CFG_DEF_UV_CONFIRM_MS        30   /* 欠压确认时间 ms */
-#define CFG_DEF_UV_RECOVER_MS       500   /* 恢复确认时间 ms */
-#define CFG_DEF_UV_BLANK_MS         200   /* 上电消隐期 ms */
+#define CFG_DEF_UV_ENTER_MV       PRT_UV_ENTER_MV
+#define CFG_DEF_UV_RECOVER_MV     PRT_UV_RECOVER_MV
+#define CFG_DEF_UV_CONFIRM_MS     PRT_UV_CONFIRM_MS
+#define CFG_DEF_UV_RECOVER_MS     PRT_UV_RECOVER_MS
+#define CFG_DEF_UV_BLANK_MS       PRT_UV_BLANK_MS
 
 #define CFG_ID_UV_ENTER_MV         0x0B02U
 #define CFG_ID_UV_RECOVER_MV       0x0B03U
@@ -383,10 +384,10 @@ typedef enum {
 /* CAN 通信故障门限（P10 / B-11 剩余，2026-11-23）：只驱动状态帧 comm_sta
  * 与控制器灯；整车静默仍用 0x010B veh_can_silent_ms + veh_fault_ms。 */
 #define CFG_ID_CAN_FAULT_MS        0x0B08U
-#define CFG_DEF_CAN_FAULT_MS       300
+#define CFG_DEF_CAN_FAULT_MS       PRT_COMM_FAULT_MS
 
 /* 业务层位置环可调参数（2026-11-24 / 方案 A）
- * 0 = 不覆盖，用 param_defaults.h 里的内置默认（手动 1500/1000、一键 2600/2000）；
+ * 0 = 不覆盖，用 param_defaults.h 里的内置默认（当前实际：手动 2500/500、一键 2500/500）；
  * 非 0 = 覆盖，手动与一键都用该值。t_axis save 写入，重启生效。 */
 #define CFG_ID_AXIS_VMAX_RPM       0x0B09U   /* 目标速度 rpm */
 #define CFG_ID_AXIS_IQ_LIMIT_MA    0x0B0AU   /* 位置环 iq 限幅 mA */

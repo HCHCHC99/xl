@@ -25,6 +25,7 @@
 #include "../angle/abs_angle.h"
 #include "app_event.h"
 #include "../config/sys_config.h"   /* P6：swing_zero_stop */
+#include "../config/protect_cfg.h" /* PRT_* 保护参数统一入口 */
 #include "../service/input_sim.h"   /* 台架模拟（任务清单 §11） */
 
 /* ============================================================
@@ -192,10 +193,10 @@ void swing_angle_init(swing_angle_t *angle,
      *   机械行程（mech_cfg 的 MECH_DEF_OUT_MIN/MAX_X10）保持不变，
      *   它约束的是角度解算的合法域，与限位触发是两件事。
      */
-    angle->left_limit_x10 = -1010;       /* -101.0°（原 -100.0° 外扩 1°） */
-    angle->right_limit_x10 = 2160;       /* +216.0°（原 +215.0° 外扩 1°） */
+    angle->left_limit_x10 = PRT_SWING_LIMIT_L_X10;       /* -101.0° */
+    angle->right_limit_x10 = PRT_SWING_LIMIT_R_X10;      /* +216.0° */
     angle->zero_center_x10 = 0;          /* 0.0° */
-    angle->limit_tolerance_x10 = 20;     /* ±2°（保持不变） */
+    angle->limit_tolerance_x10 = PRT_SWING_LIMIT_TOL_X10; /* ±2° */
     angle->zero_tolerance_x10 = 5;       /* ±0.5° */
 
     /* 物理量 */

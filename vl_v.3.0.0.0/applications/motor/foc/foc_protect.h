@@ -13,33 +13,36 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#include "../../config/protect_cfg.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* 缓冲区长度（必须是 2 的幂） */
-#define FP_FAST_LEN             32u     /* 20kHz  1.6ms */
-#define FP_SLOW_LEN             256u    /* 20kHz  12.8ms */
+/* 缓冲区长度（必须是 2 的幂）
+ * P1：仍按 DEF 长度静态分配；MAX 留给 P2 的运行期窗口。 */
+#define FP_FAST_LEN             PRT_FOC_OC_FAST_WIN_DEF
+#define FP_SLOW_LEN             PRT_FOC_OC_SLOW_WIN_DEF
 
 /* 快层：短时冲击，窗口内峰值超限即触发 */
-#define FP_I_FAST_TRIP_A        60.0f
+#define FP_I_FAST_TRIP_A        PRT_FOC_OC_FAST_A
 
 /* 慢层：持续过载，窗口平均超限 + 连续确认 */
-#define FP_I_SLOW_TRIP_A        50.0f
-#define FP_SLOW_CONFIRM_MS      500u
+#define FP_I_SLOW_TRIP_A        PRT_FOC_OC_SLOW_A
+#define FP_SLOW_CONFIRM_MS      PRT_FOC_OC_SLOW_CONFIRM_MS
 
 /* 恢复 */
-#define FP_I_RECOVER_A          1.5f
-#define FP_RECOVER_DELAY_MS     200u
+#define FP_I_RECOVER_A          PRT_FOC_OC_RECOVER_A
+#define FP_RECOVER_DELAY_MS     PRT_FOC_OC_RECOVER_MS
 
 /* 锁存 */
-#define FP_LATCH_AFTER_TRIPS    3u
+#define FP_LATCH_AFTER_TRIPS    PRT_FOC_OC_LATCH_TRIPS
 
 /* LATCHED 自动恢复：0 = 必须手动清故障 */
-#define FP_LATCH_AUTO_RECOVER_MS   2000u
+#define FP_LATCH_AUTO_RECOVER_MS   PRT_FOC_OC_LATCH_RECOVER_MS
 
 /* 启动屏蔽：上电后前 N ms 不判断 */
-#define FP_STARTUP_BLANK_MS     150u
+#define FP_STARTUP_BLANK_MS     PRT_FOC_OC_BLANK_MS
 
 /* 故障码（位掩码） */
 #define FOC_FAULT_NONE          0x00000000UL

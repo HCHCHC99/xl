@@ -29,6 +29,7 @@
  * 一、快区 FAST（ABZ 对齐 / 筒角快照）
  * ============================================================ */
 #include "../motor/foc/cfg_motor.h"   /* 板型相关：CPR / 极对数 */
+#include "protect_cfg.h"              /* PRT_* 保护参数统一入口 */
 
 #define PDEF_FAST_CPR               CFG_ENCODER_CPR
 #define PDEF_FAST_POLE_PAIRS        CFG_MOTOR_POLE_PAIRS
@@ -74,12 +75,12 @@
 /* ============================================================
  * 五、业务层位置环默认参数（swing_axis）
  * ============================================================ */
-#define PDEF_AXIS_VMAX_JOG          2500    /* 手动点动 rpm */
-#define PDEF_AXIS_VMAX_ABS          2500    /* 一键绝对目标 rpm */
-#define PDEF_AXIS_ACCEL_JOG         500    /* 手动加速 rpm/s */
-#define PDEF_AXIS_ACCEL_ABS         500    /* 一键加速 rpm/s */
-#define PDEF_AXIS_DEC_JOG           500    /* 手动减速 rpm/s */
-#define PDEF_AXIS_DEC_ABS           500    /* 一键减速 rpm/s */
-#define PDEF_AXIS_IQ_LIMIT_MA       37000   /* 位置环 iq 限幅 mA（额定 37A） */
+#define PDEF_AXIS_VMAX_JOG          PRT_AXIS_VMAX_JOG
+#define PDEF_AXIS_VMAX_ABS          PRT_AXIS_VMAX_ABS
+#define PDEF_AXIS_ACCEL_JOG         PRT_AXIS_ACCEL_JOG
+#define PDEF_AXIS_ACCEL_ABS         PRT_AXIS_ACCEL_ABS
+#define PDEF_AXIS_DEC_JOG           PRT_AXIS_DEC_JOG
+#define PDEF_AXIS_DEC_ABS           PRT_AXIS_DEC_ABS
+#define PDEF_AXIS_IQ_LIMIT_MA       PRT_AXIS_IQ_LIMIT_MA
 
 #endif /* __PARAM_DEFAULTS_H */

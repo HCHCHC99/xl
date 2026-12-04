@@ -52,14 +52,15 @@
 #include "../angle/abs_enc_monitor.h"    /* app_abs_zero_tube */
 #include "../mode/sys_caps.h"
 #include "../keyboard/keyboard_sm.h"   /* kb_calib_is_held */
+#include "../config/protect_cfg.h"       /* PRT_CAL_* */
 
 /* ============================================================
  * 常量
  * ============================================================ */
-#define CALIB_PREP_WINDOW_MS    5000U   /* 黄灯窗口（TC-CAL-002） */
-#define CALIB_EXEC_TIMEOUT_MS   10000U  /* 对齐执行兜底超时 */
+#define CALIB_PREP_WINDOW_MS    PRT_CAL_PREP_MS
+#define CALIB_EXEC_TIMEOUT_MS   PRT_CAL_EXEC_TIMEOUT_MS
 #define CALIB_RESULT_HOLD_MS    2000U   /* 成功绿 / 失败红 的停留时间 */
-#define CALIB_MAX_PER_BOOT      2U      /* 每上电周期次数上限（TC-CAL-008/010） */
+#define CALIB_MAX_PER_BOOT      PRT_CAL_MAX_PER_BOOT
 
 /* ============================================================
  * 内部状态

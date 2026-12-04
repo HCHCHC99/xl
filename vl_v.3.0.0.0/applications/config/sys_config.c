@@ -31,17 +31,17 @@ __attribute__((weak)) void sys_config_after_save(void)
 static const cfg_def_t s_cfg_def[] = {
     /* ---- 0x01xx 整车状态（原 vehicle_state.c 的 const 表） ---- */
     { CFG_ID_VEH_ENTER_RPM,     "veh_enter_rpm",     CFG_T_U16, 0,
-      400,   0, 3000,  "rpm" },
+      PRT_VEH_ENTER_RPM,   0, 3000,  "rpm" },
     { CFG_ID_VEH_EXIT_RPM,      "veh_exit_rpm",      CFG_T_U16, 0,
-      350,   0, 3000,  "rpm" },
+      PRT_VEH_EXIT_RPM,   0, 3000,  "rpm" },
     { CFG_ID_VEH_ENTER_VOLT_DV, "veh_enter_volt_dv", CFG_T_U16, 0,
-      130, 100,  200,  "0.1V" },
+      PRT_VEH_ENTER_VOLT_DV, 100,  200,  "0.1V" },
     { CFG_ID_VEH_EXIT_VOLT_DV,  "veh_exit_volt_dv",  CFG_T_U16, 0,
-      125, 100,  200,  "0.1V" },
+      PRT_VEH_EXIT_VOLT_DV, 100,  200,  "0.1V" },
     { CFG_ID_VEH_ENTER_MS,      "veh_enter_ms",      CFG_T_U16, 0,
-      500,   0, 5000,  "ms" },
+      PRT_VEH_ENTER_MS,   0, 5000,  "ms" },
     { CFG_ID_VEH_EXIT_MS,       "veh_exit_ms",       CFG_T_U16, 0,
-      1000,  0, 10000, "ms" },
+      PRT_VEH_EXIT_MS,  0, 10000, "ms" },
 
     /* ---- 0x02xx 测速 ----
      * speed_window_ticks 是热路径常量，P1 只做加载与展示，
@@ -396,23 +396,23 @@ static const cfg_def_t s_cfg_def[] = {
      * ✅ D-1 已于 2026-11-14 15:34 裁定（Q-A：rpm>400 或 V>13.0V，连续 500ms），
      *    见 docs/01-基线/需求基线-BASE-REQ.md §4.5；本表 enter_volt_dv=130 已符合。 */
     { CFG_ID_ACC_ENTER_MS, "acc_enter_ms", CFG_T_U16,
-      CFG_F_REQ_RESTART, 500, 100, 5000, "ms" },
+      CFG_F_REQ_RESTART, PRT_ACC_ENTER_MS, 100, 5000, "ms" },
     { CFG_ID_ACC_EXIT_MS,  "acc_exit_ms",  CFG_T_U16,
-      CFG_F_REQ_RESTART, 500, 100, 5000, "ms" },
+      CFG_F_REQ_RESTART, PRT_ACC_EXIT_MS, 100, 5000, "ms" },
     { CFG_ID_ACC_POLL_MS,  "acc_poll_ms",  CFG_T_U16,
-      CFG_F_REQ_RESTART,  50,  50,   50, "ms" },
+      CFG_F_REQ_RESTART, PRT_ACC_POLL_MS,  50,   50, "ms" },
 
     /* ---- Q-B（2026-11-14）整车 FAULT 去抖 -------------------------
      * 依据：需求基线 §4.5 Q-B / SWR-N-002（2s 确认、2s 恢复）。
      * 追加在表尾，不改既有 ID 含义；改后重启生效（Q-84）。 */
     { CFG_ID_VEH_FAULT_MS,  "veh_fault_ms",  CFG_T_U16,
-      CFG_F_REQ_RESTART, 2000, 100, 10000, "ms" },
+      CFG_F_REQ_RESTART, PRT_VEH_FAULT_MS, 100, 10000, "ms" },
 
     /* ---- Q-D2（2026-11-14 16:49 裁定 500ms）-----------------------
      * 接收侧最慢周期帧 100ms ⇒ 取 5 倍余量；沿用旧 100ms 会周期性误进 FAULT。
      * 追加在表尾，不改既有 ID 含义；改后重启生效（Q-84）。 */
     { CFG_ID_VEH_CAN_SILENT_MS, "veh_can_silent_ms", CFG_T_U16,
-      CFG_F_REQ_RESTART, 500, 100, 10000, "ms" },
+      CFG_F_REQ_RESTART, PRT_VEH_CAN_SILENT_MS, 100, 10000, "ms" },
 
     /* ---- 欠压 / 下电存档（2026-11-20）---- */
     { CFG_ID_UV_ENTER_MV,   "uv_enter_mv",   CFG_T_U16,

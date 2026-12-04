@@ -15,6 +15,7 @@
 #include <stdint.h>
 
 #include "pid_ctrl.h"   /* PID_AW_* 抗饱和措施位掩码 */
+#include "../../config/protect_cfg.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -35,18 +36,12 @@ extern "C" {
 #define CL_WARMUP_INIT        4200u
 
 /* 目标电流 clamp 上限（A） */
-#define CL_IREF_MAX_INIT      50.0f
+#define CL_IREF_MAX_INIT      PRT_FOC_CL_IREF_MAX_A
 
-/* 物理电压上限（V） */
-/* 【2026-12-03】输出电压上限，按母线 12V 设计
- *   SVPWM 线性区峰值 = Vbus/√3 = 12/1.732 = 6.93 V
- *   取 5.8 V 的理由：
- *     ① 留 16% 余量，母线跌到 10.0 V 时（10.0/√3 = 5.77 V）本限幅仍先于 SVPWM 生效
- *     ② 电流环的抗积分饱和(anti-windup)依赖"自己的限幅先触发"；
- *        若本值高于 SVPWM 的 Vbus/√3，SVPWM 会静默缩放，PI 却以为没饱和 → windup
- *   37A 需求：R=0.1Ω → 3.7V，加反电动势在 6000rpm 内仍 < 5.8V
- *   （原 3.5V 是按小电机遗留值，静止只能到 35A） */
-#define CL_VMAX_INIT          6.8f
+/* 物理电压上限（V）
+ * 当前代码实际值为 6.8 V；历史注释按 5.8 V/12V 母线推导，保留供对照。
+ * 37A 需求：R=0.1Ω → 3.7V，加反电动势在 6000rpm 内仍 < 6.8V */
+#define CL_VMAX_INIT          PRT_FOC_CL_VMAX_V
 
 /* PID 初值（3505-KV650，Rs=0.1Ω，Ls=42.3µH，20kHz） */
 #define CL_KP_INIT            0.27f
@@ -59,7 +54,7 @@ extern "C" {
 #define CL_AW_COND_THR_INIT   (0.0f)
 
 /* 积分项（ki*integral）电压限幅，V */
-#define CL_ITERM_MAX_INIT     3.5f
+#define CL_ITERM_MAX_INIT     PRT_FOC_CL_ITERM_MAX_V
 
 /* id/iq 反馈 EMA 低通系数（1 = 关闭） */
 #define CL_FB_ALPHA_INIT      0.3f

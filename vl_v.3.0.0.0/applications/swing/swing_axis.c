@@ -39,6 +39,7 @@
 #include "../config/sys_config.h"       /* 位置环参数覆盖（0x0B09~0x0B0C） */
 #include "../mode/sys_caps.h"           /* t_axis 参数写入门禁 */
 #include "../config/time_cfg.h"          /* 时间常量集中表 */
+#include "../config/protect_cfg.h"        /* PRT_* 保护参数统一入口 */
 #include "../service/input_sim.h"         /* g_bench_nolimit：测功模式放行限位/过零 */
 
 #define AXIS_TICK_MS            TCFG_AXIS_TICK_MS
@@ -46,10 +47,10 @@
 /* 【2026-11-24】与 swing_angle 的电子限位统一（-101.0°/+216.0°）。
  * 这里只约束"按键/一键"的目标；focmode 10 走 g_pos_limit_rev（±1e6 rev），
  * 不受本限位影响。越限时按键只能往回收（方向准入），见 axis_admit_target()。 */
-#define AXIS_LIMIT_LEFT_X10     (-1010)
-#define AXIS_LIMIT_RIGHT_X10    (2160)
-#define AXIS_STEP_MIN_X10       10      /* 1.0 deg */
-#define AXIS_STEP_MAX_X10       100     /* 10.0 deg */
+#define AXIS_LIMIT_LEFT_X10     PRT_AXIS_LIMIT_L_X10
+#define AXIS_LIMIT_RIGHT_X10    PRT_AXIS_LIMIT_R_X10
+#define AXIS_STEP_MIN_X10       PRT_AXIS_STEP_MIN_X10   /* 1.0 deg */
+#define AXIS_STEP_MAX_X10       PRT_AXIS_STEP_MAX_X10   /* 10.0 deg */
 
 /* 【B 方案 / 2026-12-01】手动点动的"超前量"调度。
  *
@@ -64,20 +65,20 @@
  *           所以 筒角x10 = 电机圈 / 0.3 = 电机圈 * 10/3。 */
 #define AXIS_LEAD_STEP_MS       TCFG_JOG_LEAD_STEP_MS    /* 前 300 ms 用原步长（微动） */
 #define AXIS_LEAD_FULL_MS       TCFG_JOG_LEAD_FULL_MS    /* 800 ms 后跑满刹车距离 */
-#define AXIS_LEAD_MAX_X10       500     /* 超前量上限 50°，防止 dec 异常时爆掉 */
+#define AXIS_LEAD_MAX_X10       PRT_AXIS_LEAD_MAX_X10    /* 超前量上限 50° */
 
 /* 过零截停"重新武装"阈值：离开 0° 超过该角度后，下一次接近 0° 才再次截停 */
-#define AXIS_ZERO_REARM_X10     100     /* 10.0 deg（下限） */
+#define AXIS_ZERO_REARM_X10     PRT_AXIS_ZERO_REARM_X10  /* 10.0 deg（下限） */
 /* 在"刹车距离"之上再留的余量：阈值必须把钳位点整个包进去，见 axis_refresh_guard() */
-#define AXIS_ZERO_REARM_MARGIN_X10  50  /* 5.0 deg */
+#define AXIS_ZERO_REARM_MARGIN_X10  PRT_AXIS_ZERO_REARM_MARGIN_X10  /* 5.0 deg */
 
 /* 【H1-B】速度按用途分档：
- *   手动点动 = PDEF_AXIS_VMAX_JOG（默认 1500 rpm）
- *   绝对目标 = PDEF_AXIS_VMAX_ABS（默认 2600 rpm）
+ *   手动点动 = PRT_AXIS_VMAX_JOG（当前 2500 rpm）
+ *   绝对目标 = PRT_AXIS_VMAX_ABS（当前 2500 rpm）
  * 2026-11-24 起可在运行期用 t_axis vmax/accel/dec/iqlim 覆盖，见下方 s_ovr。 */
-#define AXIS_JOG_RPM            ((float)PDEF_AXIS_VMAX_JOG)
-#define AXIS_ABS_RPM            ((float)PDEF_AXIS_VMAX_ABS)
-#define AXIS_ABS_ACCEL_RPM_S    ((float)PDEF_AXIS_ACCEL_ABS)
+#define AXIS_JOG_RPM            ((float)PRT_AXIS_VMAX_JOG)
+#define AXIS_ABS_RPM            ((float)PRT_AXIS_VMAX_ABS)
+#define AXIS_ABS_ACCEL_RPM_S    ((float)PRT_AXIS_ACCEL_ABS)
 
 typedef struct {
     swing_axis_state_t state;
@@ -756,8 +757,8 @@ static void axis_enter_position(void)
         g_pos_dec_rpm_s   = AXIS_ABS_ACCEL_RPM_S;
     } else {
         g_pos_v_max_rpm   = AXIS_JOG_RPM;
-        g_spd_accel_rpm_s = (float)PDEF_AXIS_ACCEL_JOG;
-        g_pos_dec_rpm_s   = (float)PDEF_AXIS_DEC_JOG;
+        g_spd_accel_rpm_s = (float)PRT_AXIS_ACCEL_JOG;
+        g_pos_dec_rpm_s   = (float)PRT_AXIS_DEC_JOG;
     }
 
     /* 【2026-11-24 / 方案 A】覆盖值优先：只替换被 t_axis 设置过的项 */

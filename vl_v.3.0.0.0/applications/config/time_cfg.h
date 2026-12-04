@@ -25,27 +25,29 @@
 #ifndef __TIME_CFG_H
 #define __TIME_CFG_H
 
+#include "protect_cfg.h"
+
 /* ============================================================
  * 抱闸（用在 bsp_brake_config.c）
  * ------------------------------------------------------------
  * 起动延迟的第一大头：按键 → 解闸 → 推定解锁。
  * 2026-12-01 之前的推定为 250/100/500。
  * ============================================================ */
-#define TCFG_BRAKE_UNLOCK_MS        130U   /* 推定解锁时间（可压缩，需实测） */
-#define TCFG_BRAKE_LOCK_MS          100U   /* 推定锁止时间 */
-#define TCFG_BRAKE_TIMEOUT_MS       500U   /* 解锁/锁止看门狗 */
+#define TCFG_BRAKE_UNLOCK_MS        PRT_AXIS_BRAKE_UNLOCK_MS
+#define TCFG_BRAKE_LOCK_MS          PRT_AXIS_BRAKE_LOCK_MS
+#define TCFG_BRAKE_TIMEOUT_MS       PRT_AXIS_BRAKE_TIMEOUT_MS
 
 /* ============================================================
  * 回转轴时序（用在 swing_axis.c）
  * ============================================================ */
-#define TCFG_AXIS_TICK_MS            50U   /* 轴状态机推进周期（= 应用 50ms tick） */
-#define TCFG_AXIS_TARGET_DIV          2U   /* 目标刷新分频：50 × 2 = 100ms */
-#define TCFG_AXIS_STOP_TIMEOUT_MS  5000U   /* 松手后等 in_pos 的兜底超时 */
-#define TCFG_AXIS_JOG_WAIT_MS     15000U   /* t_axis jog 阻塞等待上限 */
+#define TCFG_AXIS_TICK_MS            PRT_AXIS_TICK_MS
+#define TCFG_AXIS_TARGET_DIV         PRT_AXIS_TARGET_DIV
+#define TCFG_AXIS_STOP_TIMEOUT_MS    PRT_AXIS_STOP_TIMEOUT_MS
+#define TCFG_AXIS_JOG_WAIT_MS        PRT_AXIS_JOG_WAIT_MS
 
 /* 点动"超前量"调度：前 STEP 段用单步（微动），到 FULL 时刻跑满刹车距离 */
-#define TCFG_JOG_LEAD_STEP_MS       300U
-#define TCFG_JOG_LEAD_FULL_MS       800U
+#define TCFG_JOG_LEAD_STEP_MS        PRT_AXIS_JOG_LEAD_STEP_MS
+#define TCFG_JOG_LEAD_FULL_MS        PRT_AXIS_JOG_LEAD_FULL_MS
 
 /* ============================================================
  * 电角度对齐（用在 encoder_calib.c）

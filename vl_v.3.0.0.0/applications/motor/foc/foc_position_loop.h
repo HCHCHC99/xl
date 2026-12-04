@@ -19,33 +19,35 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "../../config/protect_cfg.h"
+
 /* 位置环执行周期：40 拍 = 2ms（20kHz） */
 #define POS_CTRL_DIV                (40u)
 
 /* 规划减速度，rpm/s（代码会自动取 min(g_spd_accel_rpm_s)） */
-#define POS_DEC_RPM_S_INIT          (1000.0f)
+#define POS_DEC_RPM_S_INIT          PRT_FOC_POS_DEC_RPM_S
 
 /* 速度阻尼增益，rpm/rpm；0 = 关闭 */
-#define POS_KD_RPM_PER_RPM_INIT     (0.0f)
+#define POS_KD_RPM_PER_RPM_INIT     PRT_FOC_POS_KD_RPM_PER_RPM
 
 /* 位置环输出（速度指令）限幅，rpm */
-#define POS_V_MAX_RPM_INIT          (2500.0f)   /* focmode 10 默认速度 2500 rpm */
+#define POS_V_MAX_RPM_INIT          PRT_FOC_POS_VMAX_INIT_RPM
 
 /* 位置模式速度环 iq 限幅，mA */
-#define POS_IQ_LIMIT_MA_INIT        (37000.0f)   /* 额定 37A */
+#define POS_IQ_LIMIT_MA_INIT        PRT_FOC_POS_IQ_LIMIT_MA
 
-#define POS_DEADBAND_REV_INIT       (0.5f)
+#define POS_DEADBAND_REV_INIT       PRT_FOC_POS_DB_REV
 
 /* 到位判据速度门限，rpm
  * 【2026-12-01】30 → 10：30 rpm 就判到位并立刻 FOC IDLE + 锁闸，
  * 抱闸在还有转速时咬合，是"急停感"的另一半来源。 */
-#define POS_V_INPOS_RPM_INIT        (10.0f)
+#define POS_V_INPOS_RPM_INIT        PRT_FOC_POS_INPOS_RPM
 
 /* 位置误差观测限幅，圈 */
-#define POS_ERR_MAX_REV_INIT        (3.0f)
+#define POS_ERR_MAX_REV_INIT        PRT_FOC_POS_ERR_MAX_REV
 
 /* 软行程限位，圈（对称 ±） */
-#define POS_LIMIT_REV_INIT          (1000000.0f)
+#define POS_LIMIT_REV_INIT          PRT_FOC_POS_LIMIT_REV
 
 /*=============================================================================
  * 可调参数变量（Watch 可改）

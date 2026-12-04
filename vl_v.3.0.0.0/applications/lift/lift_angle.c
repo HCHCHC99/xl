@@ -5,6 +5,7 @@
 
 #include "lift_angle.h"
 #include "framework/state_engine/sm_assert.h"
+#include "../config/protect_cfg.h"
 #include <stddef.h>
 
 /* ============================================================
@@ -85,10 +86,10 @@ void lift_angle_init(lift_angle_t *angle, lift_sensor_t *sensor)
     SM_ASSERT_PTR(sensor);
 
     /* 设置限位常量（符合 REQ001-FUN001） */
-    angle->upper_limit_x10 = 550;          /* +55.0°（4800mV 窗口边界） */
-    angle->lower_limit_x10 = -540;         /* -54.0°（250mV 窗口边界） */
+    angle->upper_limit_x10 = PRT_LIFT_UPPER_X10;   /* +55.0°（4800mV 窗口边界） */
+    angle->lower_limit_x10 = PRT_LIFT_LOWER_X10;   /* -54.0°（250mV 窗口边界） */
 //    angle->middle_center_x10 = 0;          /* 0.0° */
-    angle->limit_tolerance_x10 = 20;       /* ±2° */
+    angle->limit_tolerance_x10 = PRT_LIFT_LIMIT_TOL_X10; /* ±2° */
 //    angle->middle_tolerance_x10 = 5;       /* ±0.5° */
 
     /* 传感器绑定 */
