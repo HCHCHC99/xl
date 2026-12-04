@@ -14,6 +14,7 @@
 #include <stdbool.h>
 
 #include "../../config/protect_cfg.h"
+#include "../../protect/protect_bits.h"
 
 #ifdef __cplusplus
 extern "C" {

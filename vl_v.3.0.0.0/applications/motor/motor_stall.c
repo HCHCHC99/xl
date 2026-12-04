@@ -33,16 +33,14 @@
 
 #include "drv/bsp_adc_foc.h"        /* foc_adc_get_bus_current_a10 */
 #include "../config/sys_config.h"
-#include "../hw/hw_brake.h"
-#include "foc/core/foc_output.h"    /* Foc_Output_SafeStop */
-#include "foc/core/foc_run.h"       /* Foc_Run_SetMode / Foc_Run_GetMode */
+#include "foc/foc_protect.h"        /* Protect_EmergencyStop / PRT_F_* */
+#include "foc/core/foc_run.h"       /* Foc_Run_GetMode */
 
 #include <string.h>
 
 /* ============================================================
  * 外部依赖（避免头文件循环包含，此处前向声明）
  * ============================================================ */
-extern hw_brake_t g_swing_brake;
 
 /* 内部辅助的前向声明（定义在文件末尾） */
 uint16_t motor_stall_get_last_current(void);
@@ -60,7 +58,6 @@ static motor_stall_cfg_t s_cfg;
 static motor_stall_ctx_t s_ctx;
 static motor_t          *s_motor   = RT_NULL;
 static uint8_t           s_inited  = 0U;
-static volatile uint8_t  s_foc_idle_pending = 0U;  /* ISR 置位，5ms 任务补 Foc_Run_SetMode(IDLE) */
 
 /* ============================================================
  * 内部：读一项配置，失败返回默认值
@@ -144,7 +141,7 @@ void stall_load_cfg(void)
  * 动作序列（顺序不能乱）：
  *   1. 置 faulted 与 cause（先置位，防止重入时重复停机）
  *   2. Foc_Output_SafeStop() —— 全低 + PWM EMB
- *   3. hw_brake_emergency_lock() —— 抱闸（防溜车）
+ *   3. Protect_EmergencyStop() —— SafeStop + 急停抱闸 + 置位
  *   4. 置 s_foc_idle_pending，5ms 任务补 Foc_Run_SetMode(IDLE)
  *   5. 记录快照与时间
  *
@@ -168,17 +165,11 @@ static void stall_trigger(uint8_t cause)
     s_ctx.last_trigger_tick = s_ctx.snap_tick;
     s_ctx.clear_wait_tick   = 0U;
 
-    /* 1. 立即关桥：SafeStop = 全低 + PWM EMB（ISR 安全） */
-    Foc_Output_SafeStop();
+    /* 统一停机：SafeStop + 急停抱闸 + 置 PRT_F_STALL_OC；
+     * Foc_Run_SetMode(IDLE) 由 foc_protect 的 1ms 任务补（ISR 安全）。 */
+    Protect_EmergencyStop(PRT_F_STALL_OC, (int32_t)cause);
 
-    /* 2. 紧急抱闸 */
-    (void)hw_brake_emergency_lock(&g_swing_brake);
-
-    /* 3. FOC_RUN_IDLE 不能进 20kHz ISR（内含打印/停环），
-     *    置 pending 由 5ms 任务补。 */
-    s_foc_idle_pending = 1U;
-
-    /* 4. 兼容旧 motor_t 状态，供诊断读取 */
+    /* 兼容旧 motor_t 状态，供诊断读取 */
     if (s_motor != RT_NULL)
     {
         s_motor->state = MOTOR_STATE_FAULT;
@@ -297,13 +288,6 @@ void stall_on_tick(void)
     if (s_inited == 0U)
     {
         return;
-    }
-
-    /* ISR 里只做了 SafeStop + 抱闸；IDLE 在这里补，避免在 20kHz 里打印/停环 */
-    if (s_foc_idle_pending != 0U)
-    {
-        s_foc_idle_pending = 0U;
-        Foc_Run_SetMode(FOC_RUN_IDLE);
     }
 
     if (s_ctx.faulted == 0U)

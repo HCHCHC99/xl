@@ -26,6 +26,7 @@
 #include "swing_control.h"
 #include "swing_angle.h"
 #include "swing_axis.h"
+#include "../protect/protect_bits.h"
 #include "../mode/sys_mode.h"
 #include "framework/state_engine/sm_assert.h"
 #include "app_event.h"
@@ -397,6 +398,7 @@ void swing_act_tick_check(StateContext_t ctx)
             }
         } else if (st == BRAKE_STATE_FAULT) {
             LOG_ERR("[Swing] brake FAULT during unlock\n");
+            (void)Protect_SetBit(PRT_F_BRAKE_FAULT);
             control_object_process(&g_swing_obj.base,
                                    SWING_EVT_BRAKE_FAULT);
         }
@@ -416,6 +418,7 @@ void swing_act_tick_check(StateContext_t ctx)
                                    SWING_EVT_BRAKE_LOCKED);
         } else if (st == BRAKE_STATE_FAULT) {
             LOG_ERR("[Swing] brake FAULT during lock\n");
+            (void)Protect_SetBit(PRT_F_BRAKE_FAULT);
             control_object_process(&g_swing_obj.base,
                                    SWING_EVT_BRAKE_FAULT);
         }

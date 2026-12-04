@@ -12,8 +12,9 @@
 #include "foc_protect.h"
 #include "core/foc_output.h"
 #include "core/foc_run.h"
-#include "core/foc_output.h"
 #include "foc_control.h"
+#include "proc/foc_proc.h"
+#include "../../bsp/bsp_brake.h"
 
 #include <rtthread.h>
 
@@ -51,6 +52,13 @@ volatile uint32_t   g_fp_fault    = FOC_FAULT_NONE;
 volatile float      g_fp_fast_max = 0.0f;
 volatile float      g_fp_slow_avg = 0.0f;
 volatile uint32_t   g_fp_trip_cnt = 0u;
+
+/* ---- P2 统一故障位 ---- */
+static volatile uint32_t s_protect_bits   = 0u;
+static volatile uint32_t s_protect_logged = 0u;
+static volatile uint8_t  s_protect_last   = 0xFFu;
+static volatile int32_t  s_protect_detail[32];
+static volatile uint8_t  s_mode_stop_pending = 0u;
 
 static void Foc_Protect_Trip(uint32_t fault);
 
@@ -110,6 +118,12 @@ void Foc_Protect_Init(const FocProtectCfg_t *cfg)
     g_fp_slow_avg = 0.0f;
     g_fp_trip_cnt = 0u;
 
+    s_protect_bits   = 0u;
+    s_protect_logged = 0u;
+    s_protect_last   = 0xFFu;
+    s_mode_stop_pending = 0u;
+    memset((void *)s_protect_detail, 0, sizeof(s_protect_detail));
+
     s_init_ms = rt_tick_get_millisecond();
     s_enabled = 0u;   /* 启动屏蔽 FP_STARTUP_BLANK_MS 后自动使能 */
 
@@ -148,15 +162,172 @@ void Foc_Protect_PushIsr(float iu, float iv, float iw)
 }
 
 /*=============================================================================
- * 触发动作：复用 IDLE 全低机制
+ * P2 统一故障位 / 停机原语
+ *=============================================================================*/
+static const char *protect_name(uint8_t bit)
+{
+    switch (bit) {
+    case 0:  return "OC_FAST";
+    case 1:  return "OC_SLOW";
+    case 2:  return "STALL_OC";
+    case 3:  return "STALL_LOW_RPM";
+    case 4:  return "CAL_OC";
+    case 8:  return "LIMIT_LEFT";
+    case 9:  return "LIMIT_RIGHT";
+    case 10: return "ZERO_STOP";
+    case 11: return "STOP_TIMEOUT";
+    case 12: return "BRAKE_FAULT";
+    case 13: return "ENCODER_FAULT";
+    case 14: return "FOC_MODE_LOST";
+    case 16: return "UV_EMERGENCY";
+    case 17: return "COMM_FAULT";
+    case 18: return "VEHICLE_FAULT";
+    case 19: return "VALVE_FAULT_UP";
+    case 20: return "VALVE_FAULT_DOWN";
+    case 21: return "LIFT_SENSOR_FAULT";
+    case 22: return "LIFT_LIMIT_UPPER";
+    case 23: return "LIFT_LIMIT_LOWER";
+    case 24: return "SEQ_TIMEOUT";
+    case 25: return "SEQ_ABORT_FAULT";
+    case 26: return "SEQ_ABORT_MANUAL";
+    case 27: return "ACC_OFF_STOP";
+    case 31: return "OTHER";
+    default: return "?";
+    }
+}
+
+static const char *protect_layer(uint8_t bit)
+{
+    if (bit < 8u)  return "L1";
+    if (bit < 16u) return "L2";
+    return "L3";
+}
+
+static uint8_t protect_set_bit_ex(uint32_t fault_mask, int32_t detail)
+{
+    rt_base_t level;
+    uint32_t old;
+    uint32_t new_bits;
+    uint32_t tmp;
+    uint8_t  bit;
+    uint8_t  ret;
+
+    if (fault_mask == 0u) {
+        return 0u;
+    }
+
+    level = rt_hw_interrupt_disable();
+    old      = s_protect_bits;
+    new_bits = fault_mask & ~old;
+    s_protect_bits = old | fault_mask;
+
+    ret = (new_bits != 0u) ? 1u : 0u;
+    tmp = new_bits;
+    while (tmp != 0u) {
+        bit = (uint8_t)__builtin_ctz(tmp);
+        s_protect_last = bit;
+        s_protect_detail[bit] = detail;
+        tmp &= ~(1UL << bit);
+    }
+    rt_hw_interrupt_enable(level);
+
+    return ret;
+}
+
+void Protect_EmergencyStop(uint32_t fault_mask, int32_t detail)
+{
+    Foc_Output_SafeStop();
+    hw_brake_emergency_lock(&g_swing_brake);
+
+    /* Foc_Run_SetMode 内部会停环/打印，不能进 20kHz ISR */
+    if (rt_interrupt_get_nest() == 0u) {
+        Foc_Run_SetMode(FOC_RUN_IDLE);
+    } else {
+        s_mode_stop_pending = 1u;
+    }
+
+    (void)protect_set_bit_ex(fault_mask, detail);
+}
+
+uint8_t Protect_SetBit(uint32_t fault_mask)
+{
+    return protect_set_bit_ex(fault_mask, 0);
+}
+
+void Protect_ClearBits(uint32_t fault_mask)
+{
+    rt_base_t level;
+
+    level = rt_hw_interrupt_disable();
+    s_protect_bits   &= ~fault_mask;
+    s_protect_logged &= ~fault_mask;
+    if ((s_protect_last < 32u) &&
+        ((fault_mask & (1UL << s_protect_last)) != 0u)) {
+        s_protect_last = 0xFFu;
+    }
+    rt_hw_interrupt_enable(level);
+}
+
+uint32_t Protect_GetBits(void)
+{
+    return s_protect_bits;
+}
+
+uint8_t Protect_GetLastFault(void)
+{
+    return s_protect_last;
+}
+
+void Protect_LogPoll(void)
+{
+    rt_base_t level;
+    uint32_t bits;
+    uint32_t new_bits;
+    uint32_t tmp;
+    uint8_t  bit;
+
+    level = rt_hw_interrupt_disable();
+    bits     = s_protect_bits;
+    new_bits = bits & ~s_protect_logged;
+    s_protect_logged |= bits;
+    rt_hw_interrupt_enable(level);
+
+    tmp = new_bits;
+    while (tmp != 0u) {
+        bit = (uint8_t)__builtin_ctz(tmp);
+        rt_kprintf("[PRT] bit=%u name=%s layer=%s detail=%ld\r\n",
+                   (unsigned)bit,
+                   protect_name(bit),
+                   protect_layer(bit),
+                   (long)s_protect_detail[bit]);
+        tmp &= ~(1UL << bit);
+    }
+}
+
+/*=============================================================================
+ * 触发动作：统一走 Protect_EmergencyStop
  *=============================================================================*/
 static void Foc_Protect_Trip(uint32_t fault)
 {
-    /* 用 SafeStop（全低 + 抱闸）而不是只 AllLow：执行器可能因为 s_out_state
-     * 已是 ALL_LOW 而跳过 IDLE 拍的静态输出（例如 focmode 12/13 阻塞流程期间），
-     * 这里保证 trip 一定把桥臂落到全低且抱闸（Phase 4 审计 M1/L1）。 */
-    Foc_Output_SafeStop();
-    Foc_Run_SetMode(FOC_RUN_IDLE);
+    uint8_t     proc_active;
+    int32_t     proc_id = -1;
+    uint32_t    mask;
+
+    /* 必须在停机前采样：Foc_Run_SetMode(IDLE) 会 Foc_Proc_Abort 清 busy */
+    proc_active = (Foc_Proc_IsBusy() != false) ? 1u : 0u;
+    if (proc_active != 0u) {
+        proc_id = Foc_Proc_LegacyId(Foc_Proc_GetActive());
+    }
+
+    mask = ((fault & FOC_FAULT_OC_FAST) != 0u) ? PRT_F_OC_FAST : PRT_F_OC_SLOW;
+
+    /* 统一动作：SafeStop + 急停抱闸 + 置故障位 */
+    Protect_EmergencyStop(mask, proc_id);
+
+    /* 校准/一次性流程中过流：额外标记 */
+    if (proc_active != 0u) {
+        (void)Protect_SetBit(PRT_F_CAL_OC);
+    }
 
     g_fp_fault |= fault;
     g_fp_trip_cnt++;
@@ -251,6 +422,12 @@ void Foc_Protect_Task1ms(void)
     float    fast_max = 0.0f;
     float    slow_sum = 0.0f;
     float    slow_avg;
+
+    /* ISR 里只置 pending；这里在 1ms 任务补 FOC IDLE */
+    if (s_mode_stop_pending != 0u) {
+        s_mode_stop_pending = 0u;
+        Foc_Run_SetMode(FOC_RUN_IDLE);
+    }
 
     if (!s_enabled) {
         if ((rt_tick_get_millisecond() - s_init_ms) >= FP_STARTUP_BLANK_MS) {

@@ -40,6 +40,7 @@
 #include "../mode/sys_caps.h"           /* t_axis 参数写入门禁 */
 #include "../config/time_cfg.h"          /* 时间常量集中表 */
 #include "../config/protect_cfg.h"        /* PRT_* 保护参数统一入口 */
+#include "../protect/protect_bits.h"      /* 统一故障位 */
 #include "../service/input_sim.h"         /* g_bench_nolimit：测功模式放行限位/过零 */
 
 #define AXIS_TICK_MS            TCFG_AXIS_TICK_MS
@@ -353,6 +354,7 @@ static uint8_t axis_admit_target(int32_t cur, int32_t dir, int32_t *target)
                 rt_kprintf("[Axis] over-limit high: outward refused cur=%ld target=%ld\n",
                            (long)cur, (long)t);
             }
+            (void)Protect_SetBit(PRT_F_LIMIT_RIGHT);
             return 0U;
         }
         *target = t;                    /* 向内：原样放行 */
@@ -366,6 +368,7 @@ static uint8_t axis_admit_target(int32_t cur, int32_t dir, int32_t *target)
                 rt_kprintf("[Axis] over-limit low: outward refused cur=%ld target=%ld\n",
                            (long)cur, (long)t);
             }
+            (void)Protect_SetBit(PRT_F_LIMIT_LEFT);
             return 0U;
         }
         *target = t;                    /* 向内：原样放行 */
@@ -374,9 +377,11 @@ static uint8_t axis_admit_target(int32_t cur, int32_t dir, int32_t *target)
 
     if (t > AXIS_LIMIT_RIGHT_X10) {
         t = AXIS_LIMIT_RIGHT_X10;
+        (void)Protect_SetBit(PRT_F_LIMIT_RIGHT);
     }
     if (t < AXIS_LIMIT_LEFT_X10) {
         t = AXIS_LIMIT_LEFT_X10;
+        (void)Protect_SetBit(PRT_F_LIMIT_LEFT);
     }
     *target = t;
     return 1U;
@@ -400,6 +405,7 @@ static uint8_t axis_zero_stop_guard(int32_t cur, int32_t *target)
     if (((cur > 0) && (*target < 0)) || ((cur < 0) && (*target > 0))) {
         rt_kprintf("[Axis] zero-stop: cur=%ld x10 target=%ld x10 -> clamp 0 (release required)\n",
                    (long)cur, (long)*target);
+        (void)Protect_SetBit(PRT_F_ZERO_STOP);
         *target = 0;
         s_ax.zero_armed   = 0U;
         s_ax.stop_req     = 1U;
@@ -941,6 +947,7 @@ void swing_axis_tick(void)
          (s_ax.state == SWING_AXIS_GATE) ||
          (s_ax.state == SWING_AXIS_POSITION))) {
         rt_kprintf("[Axis] encoder fault: abort\n");
+        (void)Protect_SetBit(PRT_F_ENCODER_FAULT);
         swing_axis_abort();
         return;
     }
@@ -962,6 +969,7 @@ void swing_axis_tick(void)
             }
         } else if (bst == BRAKE_STATE_FAULT) {
             rt_kprintf("[Axis] brake FAULT in WAIT_BRAKE\n");
+            (void)Protect_SetBit(PRT_F_BRAKE_FAULT);
             swing_axis_abort();
         }
         break;
@@ -1001,6 +1009,7 @@ void swing_axis_tick(void)
         if (Foc_Run_GetMode() != FOC_RUN_POSITION) {
             int foc_mode = (int)Foc_Run_GetMode();
 
+            (void)Protect_SetBit(PRT_F_FOC_MODE_LOST);
             Foc_Run_SetMode(FOC_RUN_IDLE);
             (void)hw_brake_lock(&g_swing_brake);
             s_ax.manual_resume = 0U;
@@ -1031,6 +1040,7 @@ void swing_axis_tick(void)
                    rt_tick_from_millisecond(TCFG_AXIS_STOP_TIMEOUT_MS)) {
             /* 位置环没有给出 in_pos（无电流环/编码器异常）：超时强制收口。
              * 接管也不能带着转去对齐 —— 放弃接管、锁闸，让操作员重按。 */
+            (void)Protect_SetBit(PRT_F_STOP_TIMEOUT);
             Foc_Run_SetMode(FOC_RUN_IDLE);
             (void)hw_brake_lock(&g_swing_brake);
             if (s_ax.manual_resume != 0U) {

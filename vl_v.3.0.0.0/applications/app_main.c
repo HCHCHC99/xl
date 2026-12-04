@@ -380,6 +380,9 @@ void app_main_thread_entry(void *param)
         if (event == EVT_TICK_50MS) {
             task_monitor_beat(TM_APP_MAIN);
 
+            /* 统一故障位打印：ISR 只置位，这里补 RTT */
+            Protect_LogPoll();
+
 #if TEST_BENCH_MODE >= TEST_BENCH_MODE_AUTO
             /* 台架模式：上电自动满足台架前置（acc/母线/转速/举升/对齐/置零）。
              * 不阻塞启动，内部是 50ms 步进状态机；约 4~5 s 完成。
@@ -591,6 +594,7 @@ void app_main_thread_entry(void *param)
             rt_kprintf("[app_main] ignition key OFF -> gate1 closed, seq cleared\n");
             /* 【§10.5-B】下电急停：回转停 + 抱闸 + 举升阀关；**不存档**
              * （欠压才存档；下电时电压余量不确定，不冒写 Flash 的风险）*/
+            (void)Protect_SetBit(PRT_F_ACC_OFF_STOP);
             app_emergency_stop();
             seq_control_abort(SEQ_ABORT_PRECOND_LOST);   /* A2：立即收口序列 */
             seq_control_set_vehicle_started(0U);   /* D-4：替代 STOPPED 事件的清除职责 */
@@ -602,6 +606,7 @@ void app_main_thread_entry(void *param)
         if (event == SYS_EVT_UV_ENTER) {
             rt_kprintf("[app_main] UV enter: bus=%lumV -> emergency stop\n",
                        (unsigned long)sys_voltage_read_bus_mv());
+            (void)Protect_SetBit(PRT_F_UV_EMERGENCY);
             app_emergency_stop();
             seq_control_abort(SEQ_ABORT_PRECOND_LOST);   /* A2：欠压立即收口序列 */
             rt_thread_mdelay(20);           /* 等编码器 count 稳定 */
