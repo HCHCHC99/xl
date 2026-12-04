@@ -411,6 +411,12 @@ static uint8_t axis_zero_stop_guard(int32_t cur, int32_t *target)
     if ((g_swing_angle.need_zero_stop == 0U) || (s_ax.abs_mode != 0U)) {
         return 1U;
     }
+    /* 没有业务零点时轴角是 raw，0° 无意义：不能做过零截停。
+     * 这一条以前被 start 的 zero_valid 门禁掩盖；现在手动 jog 允许无基准，
+     * 必须显式放行，否则会在任意 raw 0 处误停。 */
+    if (s_ax.zero_valid == 0U) {
+        return 1U;
+    }
     if (s_ax.zero_armed == 0U) {
         return 1U;      /* 本次按压已经截过 / 尚未重新武装 → 允许过零 */
     }
@@ -715,10 +721,10 @@ uint8_t swing_axis_start(void)
         rt_kprintf("[Axis] start refused: no direction\n");
         return 0U;
     }
-    if (s_ax.zero_valid == 0U) {
-        rt_kprintf("[Axis] start refused: run 't_axis zero' first\n");
-        return 0U;
-    }
+    /* 【2026-12-02 口径】手动点动是相对动作，不要求绝对基准：
+     * zero_valid==0 时软限位失效（axis_admit_target/axis_refresh_guard 放行），
+     * 只允许手动 jog；绝对动作仍由 swing_axis_move_to() 拦。
+     * 这里不能再拦 zero_valid，否则 PROD 冷启动后手动单步/长按全部被拒。 */
     if (!sys_mode_allows_swing_motion()) {
         rt_kprintf("[Axis] start refused: mode not allow swing motion\n");
         return 0U;
@@ -796,7 +802,27 @@ static void axis_set_initial_target(void)
     if (s_ax.abs_mode != 0U) {
         target_x10 = s_ax.abs_target_x10;
     } else {
-        target_x10 = axis_tube_x10();
+        /* 【2026-12-04】手动 jog 的初始目标必须是"当前角 ± 一步"，不能是当前角。
+         * 否则第一次 axis_update_target()（默认 100ms 后）之前松手，
+         * 目标仍等于当前角 → 实际走 0 步；停车窗口的短按重放是在轴刚进
+         * POSITION 的同一拍补 UP，更是必现 0 步。 */
+        int32_t cur  = axis_tube_x10();
+        int32_t step = axis_step_x10();
+
+        if (s_ax.dir == SWING_AXIS_DIR_LEFT) {
+            target_x10 = cur - step;
+        } else if (s_ax.dir == SWING_AXIS_DIR_RIGHT) {
+            target_x10 = cur + step;
+        } else {
+            target_x10 = cur;
+        }
+
+        /* 与 axis_update_target() 相同的限位/过零约束 */
+        if (axis_admit_target(cur, s_ax.dir, &target_x10) == 0U) {
+            target_x10 = cur;
+        } else {
+            (void)axis_zero_stop_guard(cur, &target_x10);
+        }
     }
 
     axis_commit_target(target_x10,

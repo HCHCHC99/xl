@@ -33,6 +33,7 @@
 #include "../hw/hw_brake.h"
 #include "../bsp/bsp_brake.h"
 #include "../motor/foc/encoder_calib.h"   /* g_motor_is_aligned */
+#include "../service/input_sim.h"          /* g_bench_nolimit：DYNO 关闭全部软限位 */
 #include <rtthread.h>
 
 /* ============================================================
@@ -353,11 +354,16 @@ void swing_act_tick_check(StateContext_t ctx)
 
     /* ----- 全局：更新超限拦截掩码 ----- */
     hctx->forbidden_dirs = 0;
-    if (swing_angle_is_left_limit(angle)) {
-        hctx->forbidden_dirs |= SWING_FORBID_LEFT;
-    }
-    if (swing_angle_is_right_limit(angle)) {
-        hctx->forbidden_dirs |= SWING_FORBID_RIGHT;
+    /* 【2026-12-04】DYNO 要求连续转：swing_axis / swing_events 两层限位已关，
+     * 这一层（swing_angle 标志 → enter_*_running 拦截）也必须关；
+     * 否则越过 +216°/−101° 后，松手再按同方向会被 "limit" 拒绝。 */
+    if (g_bench_nolimit == 0U) {
+        if (swing_angle_is_left_limit(angle)) {
+            hctx->forbidden_dirs |= SWING_FORBID_LEFT;
+        }
+        if (swing_angle_is_right_limit(angle)) {
+            hctx->forbidden_dirs |= SWING_FORBID_RIGHT;
+        }
     }
 
     /* ----- 分状态 Tick 处理 ----- */

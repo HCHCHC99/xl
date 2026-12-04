@@ -451,15 +451,17 @@ static const cfg_def_t s_cfg_def[] = {
 
     /* ---- FOC 保护参数（P3）：MOTION 慢区，开机加载 ----
      * 浮点用 x100 / x1000 定点；默认值来自 protect_cfg.h。 */
+    /* 0~100.00A：0A 仅供台架模拟过流，任意非零相电流即触发快层 */
     { CFG_ID_PROT_OC_FAST_A_X100, "prot_oc_fast_a_x100", CFG_T_U16,
       CFG_F_REQ_RESTART, (uint16_t)(PRT_FOC_OC_FAST_PH_A * 100.0f),
-      3000, 10000, "0.01A" },
+      0, 10000, "0.01A" },
     { CFG_ID_PROT_OC_FAST_WIN, "prot_oc_fast_win", CFG_T_U16,
       CFG_F_REQ_RESTART, (uint16_t)PRT_FOC_OC_FAST_WIN_DEF,
       8, 256, "samples" },
+    /* 0~100.00A：0A 仅供台架模拟过流，任意非零相电流即触发慢层 */
     { CFG_ID_PROT_OC_SLOW_A_X100, "prot_oc_slow_a_x100", CFG_T_U16,
       CFG_F_REQ_RESTART, (uint16_t)(PRT_FOC_OC_SLOW_PH_A * 100.0f),
-      2000, 8000, "0.01A" },
+      0, 10000, "0.01A" },
     { CFG_ID_PROT_OC_SLOW_WIN, "prot_oc_slow_win", CFG_T_U16,
       CFG_F_REQ_RESTART, (uint16_t)PRT_FOC_OC_SLOW_WIN_DEF,
       32, 1024, "samples" },

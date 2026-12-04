@@ -53,11 +53,13 @@
 #define PRT_FOC_OC_LATCH_RECOVER_MS 2000u
 #define PRT_FOC_OC_BLANK_MS         150u
 
-/* 运行期可调范围（P2 的 t_protect 校验用） */
-#define PRT_FOC_OC_FAST_PH_A_MIN       30.0f
+/* 运行期可调范围（t_protect / sys_config 校验用）
+ * 2026-12-04：允许 0A，便于台架用低阈值模拟过流；
+ *             0A 表示"任意非零相电流立即触发对应层"。 */
+#define PRT_FOC_OC_FAST_PH_A_MIN       0.0f
 #define PRT_FOC_OC_FAST_PH_A_MAX       100.0f
-#define PRT_FOC_OC_SLOW_PH_A_MIN       20.0f
-#define PRT_FOC_OC_SLOW_PH_A_MAX       80.0f
+#define PRT_FOC_OC_SLOW_PH_A_MIN       0.0f
+#define PRT_FOC_OC_SLOW_PH_A_MAX       100.0f
 
 /* ============================================================
  * 2. L1 电机堵转保护（motor_stall.c）

@@ -18,6 +18,7 @@
 #include "../../config/sys_config.h"   /* P3：保护参数从慢区加载 */
 
 #include <rtthread.h>
+#include <rthw.h>          /* rt_hw_interrupt_disable/enable 原型 */
 
 #include <math.h>
 #include <string.h>
@@ -89,18 +90,30 @@ static uint16_t prot_cfg_u16(uint16_t id, uint16_t def)
     return def;
 }
 
+/* OC 跳闸阈值允许 0（t_protect 台架模拟用）：
+ * 不能用 prot_cfg_u16，否则 0 会被当成无效值回退默认 60/50A。 */
+static uint16_t prot_cfg_u16_allow0(uint16_t id, uint16_t def)
+{
+    int32_t v = 0;
+
+    if ((sys_config_get_i32(id, &v) == 0) && (v >= 0) && (v <= 0xFFFF)) {
+        return (uint16_t)v;
+    }
+    return def;
+}
+
 static void Foc_Protect_LoadCfgFromMacros(FocProtectCfg_t *cfg)
 {
     uint16_t x100;
 
     if (cfg == NULL) return;
 
-    x100 = prot_cfg_u16(CFG_ID_PROT_OC_FAST_A_X100,
-                        (uint16_t)(FP_I_FAST_TRIP_A * 100.0f));
+    x100 = prot_cfg_u16_allow0(CFG_ID_PROT_OC_FAST_A_X100,
+                               (uint16_t)(FP_I_FAST_TRIP_A * 100.0f));
     cfg->i_fast_trip_a = (float)x100 / 100.0f;
 
-    x100 = prot_cfg_u16(CFG_ID_PROT_OC_SLOW_A_X100,
-                        (uint16_t)(FP_I_SLOW_TRIP_A * 100.0f));
+    x100 = prot_cfg_u16_allow0(CFG_ID_PROT_OC_SLOW_A_X100,
+                               (uint16_t)(FP_I_SLOW_TRIP_A * 100.0f));
     cfg->i_slow_trip_a = (float)x100 / 100.0f;
 
     x100 = prot_cfg_u16(CFG_ID_PROT_OC_RECOVER_A_X100,
