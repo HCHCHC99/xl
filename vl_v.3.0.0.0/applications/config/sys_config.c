@@ -212,12 +212,13 @@ static const cfg_def_t s_cfg_def[] = {
       CFG_F_ADVANCED, 480, 100, 620, "0.1A" },
     { CFG_ID_STALL_OC1_MS,       "stall_oc1_ms",       CFG_T_U16,
       CFG_F_ADVANCED, 500, 1, 10000, "ms" },
+    /* 【2026-12-04 废弃】低速堵转判据已移除（A 方案）：
+     * stall_low_rpm / stall_low_ms / stall_en_min_a10 仍保留 ID 与落盘槽位，
+     * 但 motor_stall.c 不再读取，现场修改不会生效；后续版本可删。 */
     { CFG_ID_STALL_LOW_RPM,      "stall_low_rpm",      CFG_T_U16,
       CFG_F_ADVANCED, 36,  5, 500, "rpm" },
     { CFG_ID_STALL_LOW_MS,       "stall_low_ms",       CFG_T_U16,
       CFG_F_ADVANCED, 2500, 100, 30000, "ms" },
-    /* 转速判据的启用门控：电流必须大于此值才判低速，
-     * 防止"空载 + 低速"被误判成堵转。 */
     { CFG_ID_STALL_EN_MIN_A10,   "stall_en_min_a10",   CFG_T_U16,
       CFG_F_ADVANCED, 50,  0, 620, "0.1A" },
     { CFG_ID_MOTOR_RATED_A10,    "motor_rated_a10",    CFG_T_U16,

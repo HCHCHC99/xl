@@ -30,8 +30,8 @@
 #define SPD_AW_MASK_INIT            (PID_AW_CLAMP | PID_AW_BACK_CALC)
 #define SPD_AW_COND_THR_INIT        (0.0f)
 
-#define SPD_IQ_LIMIT_MA_INIT        PRT_FOC_SPD_IQ_LIMIT_MA
-#define SPD_ITERM_MAX_MA_INIT       PRT_FOC_SPD_ITERM_MAX_MA
+#define SPD_IQ_LIMIT_MA_INIT        PRT_FOC_SPD_IQ_LIMIT_PH_MA
+#define SPD_ITERM_MAX_MA_INIT       PRT_FOC_SPD_ITERM_MAX_PH_MA
 
 #define SPD_FF_MA_INIT              (200.0f)
 #define SPD_FF_DEADBAND_RPM         (2.0f)

@@ -24,10 +24,10 @@ import sys
 
 # bit, 短名, 层, 中文说明
 BIT_TABLE = [
-    (0,  "OC_FAST",           "L1", "FOC 快层过流 60A/1.6ms"),
-    (1,  "OC_SLOW",           "L1", "FOC 慢层过流 50A/12.8ms"),
-    (2,  "STALL_OC",          "L1", "堵转-电流"),
-    (3,  "STALL_LOW_RPM",     "L1", "堵转-低速 36rpm/2.5s"),
+    (0,  "OC_FAST",           "L1", "FOC 相电流快层过流 60A/1.6ms"),
+    (1,  "OC_SLOW",           "L1", "FOC 相电流慢层过流 50A/12.8ms"),
+    (2,  "STALL_OC",          "L1", "堵转-母线电流"),
+    (3,  "STALL_LOW_RPM",     "L1", "保留（低速判据已移除）"),
     (4,  "CAL_OC",            "L1", "focmode 3/一次性流程中过流"),
     (5,  "RESERVED_5",        "L1", "保留"),
     (6,  "RESERVED_6",        "L1", "保留"),

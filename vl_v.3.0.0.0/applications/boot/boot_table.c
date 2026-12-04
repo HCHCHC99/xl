@@ -90,11 +90,11 @@ static int boot_hw_check(void)
  *   同时把"绑哪个电机"这个决策收敛在 boot 层，而不是散在模块内部。
  *
  * 【为什么是 BOOT_OPTIONAL 而不是 FATAL】
- *   当前阶段堵转配置参数尚未实测整定（stall_low_rpm 等），
+ *   当前阶段三档母线过流参数尚未实测整定（stall_oc1/2/3），
  *   若初始化因某个配置项异常返回错误而 FATAL，会连带阻断整机启动，
  *   不利于调试。
- *   ⚠️ **量产/交付前必须改为 BOOT_FATAL** —— 堵转保护失效会让
- *      电机在卡死状态下持续大电流，属安全性缺陷。
+ *   ⚠️ **量产/交付前必须改为 BOOT_FATAL** —— 过流保护失效会让
+ *      电机在过载状态下持续大电流，属安全性缺陷。
  *
  * 【为什么在 boot 层而不是 motor_module_init 里调】
  *   motor_stall_init 要读 sys_config（第 4 步），而 motor_module_init

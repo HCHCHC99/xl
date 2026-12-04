@@ -1,28 +1,19 @@
 /**
  * @file    motor_stall.h
- * @brief   电机堵转保护（电流三档 + 低速判据，OR 逻辑）
+ * @brief   电机母线过流保护（三档 48/52/55A；低速判据已移除）
  *
  * ============================================================
- * 【为什么需要本模块 —— 与现有 motor_oc.c 的分工】
+ * 【本模块定位】
  * ------------------------------------------------------------
- * motor_oc.c 已实现「三级过流」（警告 / 降功率 / 紧急停机），
- * 但它只做**单一电流维度**判定，且由 motor_update() 在 50ms 周期调用。
- * 本项目的堵转需求比它宽：
+ * 原设计是「电流三档 + 低速 36rpm/2.5s」，2026-12-04 用户裁定 A 方案：
+ *   保留三档母线过流，删除低速判据和 EN_MIN 门控。
  *
- *   ① 电流三档时间不同（55A/10ms、50A/100ms、45A/500ms）
- *      → motor_oc 支持，但阈值/时间来自 motor_oc_cfg_t 硬编码，
- *        不读 sys_config 的 stall_* 项；
- *   ② **转速低于 36r/min 持续 2.5s** 也算堵转
- *      → motor_oc 完全没有这个维度；
- *   ③ 三者是 **OR** 关系，任一满足即停机
- *      → 需要统一收敛点。
+ *   - 从 sys_config 读三档阈值/时间、额定值与自动清除时间
+ *   - 电流来自 foc_adc 母线电流（20kHz 采样，按 dt 累加计数器）
+ *   - 触发后：SafeStop + 20kHz 紧急抱闸；FOC_RUN_IDLE 由 5ms 任务补
+ *   - 故障清除：母线电流 < 2.0A 且 FOC 已回 IDLE
  *
- * 因此本模块定位为「堵转判定的唯一入口」：
- *   - 从 sys_config 读 11 项参数（0x0901~0x090B），带硬编码默认值兜底
- *   - 电流档来自 foc_adc（20kHz 采样，本模块按 dt 累加计数器）
- *   - 转速档来自 motor_speed_get()（5ms 窗口）
- *   - 触发后：停机 + 紧急锁刹车 + 置 FAULT
- *   - 松开手柄后自动清故障，再次按键可执行
+ * 注意：三档判据是**母线电流**（ADC CH3），不是相电流。
  *
  * ============================================================
  * 【电流采样的时间基准 —— 为什么用"计数"而不是"毫秒"】
@@ -55,24 +46,17 @@
  *   - 相邻段之间允许短暂超速（机械抖动/换向瞬间），不会误清零
  *
  * ============================================================
- * 【门控条件 —— 防止静止时误报】
+ * 【低速判据已移除（2026-12-04，A 方案）】
  * ------------------------------------------------------------
- * 电机不转且无电流（待机）时，转速 = 0 满足低速判据。
- * 若不加门控，上电 2.5s 后必然误报堵转。
- *
- * 门控（三者同时满足才允许低速判据生效）：
- *   ① PWM 有输出（占空比 > 0，即"正在驱动"）
- *   ② 母线电流 >= stall_en_min_a10（默认 5.0A，说明确实在出力）
- *   ③ 不在缓停止过程（主动减速时转速低是正常的）
- *
- * 电流三档不受门控限制 —— 电流超阈值本身就说明在出力。
+ * 原 36rpm/2.5s 判据及其门控（target_output / EN_MIN / 缓停止）
+ * 已全部删除；三档母线过流不受影响，始终生效。
  *
  * ============================================================
  * 【本次实现范围（2026-11-05，S1-a/b/c/d 一次性落地）】
- *   ✅ stall_load_cfg()    从 sys_config 读 11 项 + 默认值兜底
+ *   ✅ stall_load_cfg()    从 sys_config 读三档 + 默认值兜底
  *   ✅ stall_on_current()  20kHz 电流计数（三档独立）
- *   ✅ stall_on_tick()     5ms 周期：低速分段 + 电压门控 + 自动清除
- *   ✅ stall_trigger()     停机 + 锁刹车 + FAULT
+ *   ✅ stall_on_tick()     5ms 周期：自动清除 + 补 FOC_RUN_IDLE
+ *   ✅ stall_trigger()     SafeStop + 紧急抱闸 + 置 FAULT
  *   ✅ t_stall             诊断打印
  *
  *   ⏸ 与键盘/事件总线的联动（HORI_EVT_STALL_FAULT / kb_request_rebaseline）
@@ -88,6 +72,7 @@
 #include <rtthread.h>
 
 #include "motor.h"
+#include "foc/cfg_foc_table.h"      /* FOC_CFG_PWM_FREQ（STALL_SAMPLE_PER_MS 依赖） */
 #include "../config/protect_cfg.h"
 
 #ifdef __cplusplus
@@ -101,27 +86,24 @@ extern "C" {
  *   55A/10ms、50A/100ms、45A/500ms、36r/min 持续 2.5s
  *   额定 3000r/min、额定电流 37A
  * 全部为 0.1A / 整数 r/min 单位，禁浮点（Q-63 未批准）。
+ * 注意：本组 48/52/55 A 判据是**母线电流**（ADC CH3），不是相电流。
  * ============================================================ */
-#define STALL_DEF_OC3_A10           PRT_FOC_STALL_OC3_A10      /* 55.0 A */
+#define STALL_DEF_OC3_A10           PRT_FOC_STALL_OC3_BUS_A10      /* 55.0 A 母线 */
 #define STALL_DEF_OC3_MS            PRT_FOC_STALL_OC3_MS       /* 10 ms */
-#define STALL_DEF_OC2_A10           PRT_FOC_STALL_OC2_A10      /* 52.0 A */
+#define STALL_DEF_OC2_A10           PRT_FOC_STALL_OC2_BUS_A10      /* 52.0 A 母线 */
 #define STALL_DEF_OC2_MS            PRT_FOC_STALL_OC2_MS       /* 100 ms */
-#define STALL_DEF_OC1_A10           PRT_FOC_STALL_OC1_A10      /* 48.0 A */
+#define STALL_DEF_OC1_A10           PRT_FOC_STALL_OC1_BUS_A10      /* 48.0 A 母线 */
 #define STALL_DEF_OC1_MS            PRT_FOC_STALL_OC1_MS       /* 500 ms */
-#define STALL_DEF_LOW_RPM           PRT_FOC_STALL_LOW_RPM      /* 低于 36 r/min */
-#define STALL_DEF_LOW_MS            PRT_FOC_STALL_LOW_MS       /* 持续 2.5 s */
-#define STALL_DEF_EN_MIN_A10        PRT_FOC_STALL_EN_MIN_A10   /* 5.0 A 门控 */
-#define STALL_DEF_MOTOR_RATED_A10   PRT_FOC_STALL_MOTOR_RATED_A10 /* 37.0 A */
+#define STALL_DEF_MOTOR_RATED_A10   PRT_FOC_STALL_MOTOR_RATED_BUS_A10 /* 37.0 A 母线 */
 #define STALL_DEF_AUTO_CLEAR_MS     PRT_FOC_STALL_AUTO_CLEAR_MS  /* 0 = 立即清除 */
+#define STALL_DEF_CLEAR_BUS_A10     PRT_FOC_STALL_CLEAR_BUS_A10 /* 2.0 A 母线 */
 
 /* 20kHz 采样率：1ms = 20 个样本点 */
 /* 每毫秒的电流采样点数，直接跟随 cfg_foc_table.h 选中的 PWM 频率。
  * 20kHz → 20 点/ms，10kHz → 10 点/ms。 */
 #define STALL_SAMPLE_PER_MS         (FOC_CFG_PWM_FREQ / 1000U)
 
-/* 低速判据分段：10 段 × 250ms = 2500ms（可在 low_ms 变化时自适应） */
-#define STALL_LOW_SEG_MAX           (16U)
-#define STALL_LOW_SEG_MS            (250U)
+/* 低速判据已移除：段长/段数常量不再使用。 */
 
 /* 定时器周期（ms）。由 bg_sched / motor_periodic_task 提供 */
 #define STALL_TICK_MS               (5U)
@@ -164,7 +146,7 @@ extern "C" {
 #define STALL_CAUSE_OC3             (0x01U)     /* 55A/10ms   */
 #define STALL_CAUSE_OC2             (0x02U)     /* 50A/100ms  */
 #define STALL_CAUSE_OC1             (0x04U)     /* 45A/500ms  */
-#define STALL_CAUSE_LOW_RPM         (0x08U)     /* 36rpm/2.5s */
+#define STALL_CAUSE_LOW_RPM         (0x08U)     /* 已废弃：低速判据移除，保留位兼容 */
 
 /* ============================================================
  * 三、运行时配置（从 sys_config 装载）
@@ -177,9 +159,6 @@ typedef struct
     uint16_t oc2_ms;
     uint16_t oc1_a10;
     uint16_t oc1_ms;
-    uint16_t low_rpm;
-    uint16_t low_ms;
-    uint16_t en_min_a10;
     uint16_t rated_a10;
     uint16_t auto_clear_ms;
 
@@ -188,8 +167,6 @@ typedef struct
     uint16_t oc3_cnt_max;
     uint16_t oc2_cnt_max;
     uint16_t oc1_cnt_max;
-    uint16_t low_seg_cnt_max;   /* 单段样本数上限 = low_seg_ms * 20 */
-    uint8_t  low_seg_total;     /* 需要的连续段数 = low_ms / low_seg_ms */
 
     /* ---- 派生量 ②：a10 阈值 → raw 域阈值 ----
      * 【为什么必须有这一组】
@@ -206,7 +183,7 @@ typedef struct
     uint16_t oc3_dev_raw;       /* 55A → 偏离 181 */
     uint16_t oc2_dev_raw;       /* 50A → 偏离 164 */
     uint16_t oc1_dev_raw;       /* 45A → 偏离 148 */
-    uint16_t en_min_dev_raw;    /* 5A  → 偏离 17  */
+    uint16_t clear_dev_raw;     /* 2A  → 自动清除门限 */
 } motor_stall_cfg_t;
 
 /* ============================================================
@@ -218,16 +195,6 @@ typedef struct
     uint16_t oc3_cnt;
     uint16_t oc2_cnt;
     uint16_t oc1_cnt;
-
-    /* 低速分段 */
-    uint16_t low_seg_cnt;       /* 本段内"低于阈值"的样本数 */
-    uint16_t low_seg_samples;   /* 本段已累计的总样本数 */
-    uint8_t  low_seg_ok;        /* 本段已成立的连续段数 */
-
-    /* 门控状态 */
-    uint8_t  gate_driving;      /* 1 = 占空比 > 0 */
-    uint8_t  gate_current;      /* 1 = 电流 >= en_min */
-    uint8_t  gate_not_ramping;  /* 1 = 不在缓停止 */
 
     /* 故障与清除 */
     uint8_t  faulted;           /* 1 = 已触发堵转 */

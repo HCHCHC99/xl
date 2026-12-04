@@ -24,15 +24,16 @@ extern "C" {
 #define FP_FAST_LEN             PRT_FOC_OC_FAST_WIN_DEF
 #define FP_SLOW_LEN             PRT_FOC_OC_SLOW_WIN_DEF
 
-/* 快层：短时冲击，窗口内峰值超限即触发 */
-#define FP_I_FAST_TRIP_A        PRT_FOC_OC_FAST_A
+/* 快层：短时冲击，窗口内峰值超限即触发
+ * 判据 = 三相相电流 |iu|/|iv|/|iw| 的瞬时最大值（不是母线电流、不是 RMS） */
+#define FP_I_FAST_TRIP_A        PRT_FOC_OC_FAST_PH_A
 
 /* 慢层：持续过载，窗口平均超限 + 连续确认 */
-#define FP_I_SLOW_TRIP_A        PRT_FOC_OC_SLOW_A
+#define FP_I_SLOW_TRIP_A        PRT_FOC_OC_SLOW_PH_A
 #define FP_SLOW_CONFIRM_MS      PRT_FOC_OC_SLOW_CONFIRM_MS
 
 /* 恢复 */
-#define FP_I_RECOVER_A          PRT_FOC_OC_RECOVER_A
+#define FP_I_RECOVER_A          PRT_FOC_OC_RECOVER_PH_A
 #define FP_RECOVER_DELAY_MS     PRT_FOC_OC_RECOVER_MS
 
 /* 锁存 */

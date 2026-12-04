@@ -35,8 +35,9 @@ extern "C" {
 /* 进入预热拍数：4200 拍 = 210ms */
 #define CL_WARMUP_INIT        4200u
 
-/* 目标电流 clamp 上限（A） */
-#define CL_IREF_MAX_INIT      PRT_FOC_CL_IREF_MAX_A
+/* 目标电流 clamp 上限（A）
+ * 注意：这是相电流 d/q 域的 id/iq 各自限幅，不是母线电流。 */
+#define CL_IREF_MAX_INIT      PRT_FOC_CL_IREF_MAX_PH_A
 
 /* 物理电压上限（V）
  * 当前代码实际值为 6.8 V；历史注释按 5.8 V/12V 母线推导，保留供对照。

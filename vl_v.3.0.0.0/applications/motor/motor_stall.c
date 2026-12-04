@@ -31,12 +31,11 @@
 /* 【2026-11-10 彩标 P0】堵转阈值装载：正常=INFO，不单调=WARN */
 #include "../log/log_color.h"
 
-#include "motor_oc.h"
 #include "drv/bsp_adc_foc.h"        /* foc_adc_get_bus_current_a10 */
 #include "../config/sys_config.h"
-#include "../angle/motor_speed.h"
 #include "../hw/hw_brake.h"
-#include "../bsp/bsp_pwm.h"
+#include "foc/core/foc_output.h"    /* Foc_Output_SafeStop */
+#include "foc/core/foc_run.h"       /* Foc_Run_SetMode / Foc_Run_GetMode */
 
 #include <string.h>
 
@@ -61,6 +60,7 @@ static motor_stall_cfg_t s_cfg;
 static motor_stall_ctx_t s_ctx;
 static motor_t          *s_motor   = RT_NULL;
 static uint8_t           s_inited  = 0U;
+static volatile uint8_t  s_foc_idle_pending = 0U;  /* ISR 置位，5ms 任务补 Foc_Run_SetMode(IDLE) */
 
 /* ============================================================
  * 内部：读一项配置，失败返回默认值
@@ -116,9 +116,6 @@ void stall_load_cfg(void)
     s_cfg.oc2_ms  = stall_read_u16(CFG_ID_STALL_OC2_MS,      STALL_DEF_OC2_MS);
     s_cfg.oc1_a10 = stall_read_u16(CFG_ID_STALL_OC1_A10,     STALL_DEF_OC1_A10);
     s_cfg.oc1_ms  = stall_read_u16(CFG_ID_STALL_OC1_MS,      STALL_DEF_OC1_MS);
-    s_cfg.low_rpm = stall_read_u16(CFG_ID_STALL_LOW_RPM,     STALL_DEF_LOW_RPM);
-    s_cfg.low_ms  = stall_read_u16(CFG_ID_STALL_LOW_MS,      STALL_DEF_LOW_MS);
-    s_cfg.en_min_a10 = stall_read_u16(CFG_ID_STALL_EN_MIN_A10, STALL_DEF_EN_MIN_A10);
     s_cfg.rated_a10  = stall_read_u16(CFG_ID_MOTOR_RATED_A10,  STALL_DEF_MOTOR_RATED_A10);
     s_cfg.auto_clear_ms = stall_read_u16(CFG_ID_STALL_AUTO_CLEAR_MS,
                                          STALL_DEF_AUTO_CLEAR_MS);
@@ -133,34 +130,7 @@ void stall_load_cfg(void)
     s_cfg.oc3_dev_raw    = STALL_A10_TO_DEV_RAW(s_cfg.oc3_a10);
     s_cfg.oc2_dev_raw    = STALL_A10_TO_DEV_RAW(s_cfg.oc2_a10);
     s_cfg.oc1_dev_raw    = STALL_A10_TO_DEV_RAW(s_cfg.oc1_a10);
-    s_cfg.en_min_dev_raw = STALL_A10_TO_DEV_RAW(s_cfg.en_min_a10);
-
-    /* ---- 低速分段 ----
-     * 段长固定 250ms（5000 样本），段数 = low_ms / 250，向上取整。
-     * 若 low_ms 被配成 0 或极小值，强制至少 1 段，避免除零。 */
-    s_cfg.low_seg_cnt_max = stall_ms_to_cnt(STALL_LOW_SEG_MS);
-
-    {
-        uint32_t total;
-
-        if (s_cfg.low_ms == 0U)
-        {
-            s_cfg.low_ms = STALL_DEF_LOW_MS;
-        }
-        /* 向上取整： (a + b - 1) / b */
-        total = ((uint32_t)s_cfg.low_ms + STALL_LOW_SEG_MS - 1U) /
-                STALL_LOW_SEG_MS;
-
-        if (total == 0U)
-        {
-            total = 1U;
-        }
-        if (total > STALL_LOW_SEG_MAX)
-        {
-            total = STALL_LOW_SEG_MAX;
-        }
-        s_cfg.low_seg_total = (uint8_t)total;
-    }
+    s_cfg.clear_dev_raw  = STALL_A10_TO_DEV_RAW(STALL_DEF_CLEAR_BUS_A10);
 
     /* ---- 一致性检查：三档阈值必须递减 ----
      * 若用户把 oc3 < oc2 < oc1 配反了，会导致高档永不触发。
@@ -173,9 +143,10 @@ void stall_load_cfg(void)
  * ------------------------------------------------------------
  * 动作序列（顺序不能乱）：
  *   1. 置 faulted 与 cause（先置位，防止重入时重复停机）
- *   2. motor_stop()      —— 停 PWM 输出
+ *   2. Foc_Output_SafeStop() —— 全低 + PWM EMB
  *   3. hw_brake_emergency_lock() —— 抱闸（防溜车）
- *   4. 记录快照与时间
+ *   4. 置 s_foc_idle_pending，5ms 任务补 Foc_Run_SetMode(IDLE)
+ *   5. 记录快照与时间
  *
  * 为什么先置 faulted：stall_on_current 是 20kHz 调用，
  * 若先停机再置位，停机过程中的残余采样点可能再次进来重复执行。
@@ -197,15 +168,21 @@ static void stall_trigger(uint8_t cause)
     s_ctx.last_trigger_tick = s_ctx.snap_tick;
     s_ctx.clear_wait_tick   = 0U;
 
-    /* 1. 停电机 */
+    /* 1. 立即关桥：SafeStop = 全低 + PWM EMB（ISR 安全） */
+    Foc_Output_SafeStop();
+
+    /* 2. 紧急抱闸 */
+    (void)hw_brake_emergency_lock(&g_swing_brake);
+
+    /* 3. FOC_RUN_IDLE 不能进 20kHz ISR（内含打印/停环），
+     *    置 pending 由 5ms 任务补。 */
+    s_foc_idle_pending = 1U;
+
+    /* 4. 兼容旧 motor_t 状态，供诊断读取 */
     if (s_motor != RT_NULL)
     {
-        (void)motor_stop(s_motor);
         s_motor->state = MOTOR_STATE_FAULT;
     }
-
-    /* 2. 紧急抱闸 —— 与 motor.c 的过流处理保持一致 */
-    (void)hw_brake_emergency_lock(&g_swing_brake);
 }
 
 /* ============================================================
@@ -299,19 +276,6 @@ void stall_on_current(uint16_t i_bus_dev_raw)
         s_ctx.oc1_cnt = 0U;
     }
 
-    /* ---- 低速档的"样本计数"也在这里累加 ----
-     *
-     * 为什么样本计数放 20kHz、而阈值比较放 5ms tick：
-     *   样本计数需要 20kHz 密度才能准确换算成毫秒；
-     *   但转速值本身是 5ms 窗口的产物，在 20kHz 里读只是重复同一值。
-     * 折中：20kHz 只负责 low_seg_samples++，
-     *       5ms tick 负责比较转速并决定 low_seg_cnt++。
-     * 这样低速段的"时间"仍由 20kHz 精确累计，不受调度抖动影响。 */
-    if (s_ctx.low_seg_samples < 0xFFFFU)
-    {
-        s_ctx.low_seg_samples++;
-    }
-
     if (cause != STALL_CAUSE_NONE)
     {
         stall_trigger(cause);       /* 冷路径：仅在真触发时进入 */
@@ -321,160 +285,58 @@ void stall_on_current(uint16_t i_bus_dev_raw)
 /* ============================================================
  * 5ms 周期任务
  * ------------------------------------------------------------
- * 三件事：
- *   ① 刷门控（占空比 / 电流 / 缓停止）
- *   ② 低速分段判定
- *   ③ 自动清除故障
+ * ① 补 FOC_RUN_IDLE（ISR 里只置 pending）
+ * ② 故障自动清除：母线电流 < 2A 且 FOC 已回 IDLE
+ *
+ * 低速 36rpm/2.5s 判据已移除（方案 A，2026-12-04）。
  * ============================================================ */
 void stall_on_tick(void)
 {
-    int32_t rpm_x100 = 0;
-    uint16_t i_mag;                 /* 母线电流幅值（raw 域偏离量） */
-    uint8_t  got_speed;
+    uint16_t i_mag;
 
     if (s_inited == 0U)
     {
         return;
     }
 
-    /* ---------------- 1. 自动清除（故障态只做这一件事） ---------------- */
-    if (s_ctx.faulted != 0U)
+    /* ISR 里只做了 SafeStop + 抱闸；IDLE 在这里补，避免在 20kHz 里打印/停环 */
+    if (s_foc_idle_pending != 0U)
     {
-        /* 清除条件：电流已降下来 且 电机已停（手柄松开）
-         *
-         * 为什么要同时满足：
-         *   只看电流会在"堵转中电流被限流"时误清；
-         *   只看状态会在"刚停机但电流未泄放"时误清。
-         *
-         * auto_clear_ms = 0（默认）表示条件满足立即清；> 0 则延时清。
-         *
-         * 【2026-11-09】母线电流已改为无符号单向，
-         * foc_adc_get_bus_current_dev_raw() 直接返回非负值，此处不再取绝对值。 */
-        i_mag = foc_adc_get_bus_current_dev_raw();
+        s_foc_idle_pending = 0U;
+        Foc_Run_SetMode(FOC_RUN_IDLE);
+    }
 
-        if (i_mag < s_cfg.en_min_dev_raw)
-        {
-            if (s_cfg.auto_clear_ms == 0U)
-            {
-                motor_stall_clear();
-            }
-            else
-            {
-                if (s_ctx.clear_wait_tick == 0U)
-                {
-                    s_ctx.clear_wait_tick = rt_tick_get();
-                }
-                else if ((rt_tick_get() - s_ctx.clear_wait_tick) >=
-                         (uint32_t)((s_cfg.auto_clear_ms + STALL_TICK_MS - 1U) /
-                                    STALL_TICK_MS))
-                {
-                    motor_stall_clear();
-                }
-            }
-        }
-        else
-        {
-            /* 电流还在，说明仍堵着，撤销清除等待 */
-            s_ctx.clear_wait_tick = 0U;
-        }
+    if (s_ctx.faulted == 0U)
+    {
         return;
     }
 
-    /* ---------------- 2. 刷门控 ---------------- */
+    i_mag = foc_adc_get_bus_current_dev_raw();
+
+    /* 清除条件：电流已降下来 且 FOC 已回 IDLE。
+     * auto_clear_ms = 0（默认）表示条件满足立即清；> 0 则延时清。 */
+    if ((i_mag < s_cfg.clear_dev_raw) &&
+        (Foc_Run_GetMode() == FOC_RUN_IDLE))
     {
-        /* ① 是否在驱动：占空比 > 0
-         * 用 motor->target_output（开环模式下即占空比）判断。
-         * motor 为空时保守地认为"在驱动"，让保护更灵敏。 */
-        if (s_motor != RT_NULL)
+        if (s_cfg.auto_clear_ms == 0U)
         {
-            s_ctx.gate_driving = (s_motor->target_output > 0) ? 1U : 0U;
+            motor_stall_clear();
         }
-        else
+        else if (s_ctx.clear_wait_tick == 0U)
         {
-            s_ctx.gate_driving = 1U;
+            s_ctx.clear_wait_tick = rt_tick_get();
         }
-
-        /* ② 电流是否足以说明在出力（无符号，直接比较） */
-        i_mag = foc_adc_get_bus_current_dev_raw();
-        s_ctx.gate_current = (i_mag >= s_cfg.en_min_dev_raw) ? 1U : 0U;
-
-        /* ③ 是否在缓停止（主动减速时转速低是正常的，不能算堵转）
-         * soft_ramp_t.mode: 1=启动斜坡, 0=停止斜坡
-         * 只有在 ramp 正在跑（is_running）且处于停止模式时才算缓停止。 */
-        if (s_motor != RT_NULL)
+        else if ((rt_tick_get() - s_ctx.clear_wait_tick) >=
+                 (uint32_t)((s_cfg.auto_clear_ms + STALL_TICK_MS - 1U) /
+                            STALL_TICK_MS))
         {
-            uint8_t stopping = (s_motor->ramp.is_running != 0U) &&
-                               (s_motor->ramp.mode == 0U);
-            s_ctx.gate_not_ramping = (stopping != 0U) ? 0U : 1U;
-        }
-        else
-        {
-            s_ctx.gate_not_ramping = 1U;
+            motor_stall_clear();
         }
     }
-
-    /* ---------------- 3. 低速判据 ---------------- */
-    got_speed = motor_speed_get(&rpm_x100);
-
-    if (got_speed != 0U)
+    else
     {
-        /* 取绝对值：反转时 rpm_x100 为负，堵转判据只看幅值 */
-        int32_t abs_rpm = (rpm_x100 < 0) ? -rpm_x100 : rpm_x100;
-        uint32_t thr_x100 = (uint32_t)s_cfg.low_rpm * 100U;
-
-        if (abs_rpm < (int32_t)thr_x100)
-        {
-            if (s_ctx.low_seg_cnt < 0xFFFFU)
-            {
-                s_ctx.low_seg_cnt++;
-            }
-        }
-        /* 转速高不清零 low_seg_cnt —— 段内允许短暂超速，
-         * 只要累计占比够高即成立。这是与电流档"严格连续"的有意区别。 */
-    }
-
-    /* ---------------- 4. 段切换判定 ----------------
-     * low_seg_samples 由 20kHz 每样本 ++，达到段长（5000）即本段结束。
-     * 本段成立条件：low_seg_cnt >= 段长的 90%。
-     *
-     * 为什么用 90% 而不是 100%：
-     *   机械振动 / 换向瞬间 / 采样窗口边界都可能让个别 5ms 点读到
-     *   略高的转速。100% 会导致永远不成立。
-     *   90% 意味着 250ms 段内允许 25ms 的"超速"，足够容错，
-     *   又不足以让真正的转动（转速会长时间高于阈值）蒙过去。
-     */
-    if (s_ctx.low_seg_samples >= s_cfg.low_seg_cnt_max)
-    {
-        uint32_t need = ((uint32_t)s_cfg.low_seg_cnt_max * 9U) / 10U;
-
-        if (s_ctx.low_seg_cnt >= need)
-        {
-            /* 本段成立 */
-            if (s_ctx.low_seg_ok < 0xFFU)
-            {
-                s_ctx.low_seg_ok++;
-            }
-        }
-        else
-        {
-            /* 本段不成立 ⇒ 连续段数归零（"持续"语义） */
-            s_ctx.low_seg_ok = 0U;
-        }
-
-        /* 进入下一段：样本计数与段内低速计数都清零 */
-        s_ctx.low_seg_samples = 0U;
-        s_ctx.low_seg_cnt     = 0U;
-    }
-
-    /* ---------------- 5. 低速触发判定 ----------------
-     * 门控三条件全满足 且 连续段数达到要求 ⇒ 触发
-     */
-    if ((s_ctx.gate_driving   != 0U) &&
-        (s_ctx.gate_current   != 0U) &&
-        (s_ctx.gate_not_ramping != 0U) &&
-        (s_ctx.low_seg_ok >= s_cfg.low_seg_total))
-    {
-        stall_trigger(STALL_CAUSE_LOW_RPM);
+        /* 电流还在或 FOC 未停，说明仍堵着/未收口，撤销清除等待 */
+        s_ctx.clear_wait_tick = 0U;
     }
 }
 
@@ -505,12 +367,10 @@ int motor_stall_init(void *motor)
                (unsigned)s_cfg.oc2_ms,
                (unsigned)(s_cfg.oc1_a10 / 10U), (unsigned)(s_cfg.oc1_a10 % 10U),
                (unsigned)s_cfg.oc1_ms);
-    LOG_INFO("[STALL] init: low=%urpm/%ums (seg=%u x %ums) "
-               "gate=%u.%uA clear=%ums\n",
-               (unsigned)s_cfg.low_rpm, (unsigned)s_cfg.low_ms,
-               (unsigned)s_cfg.low_seg_total, (unsigned)STALL_LOW_SEG_MS,
-               (unsigned)(s_cfg.en_min_a10 / 10U),
-               (unsigned)(s_cfg.en_min_a10 % 10U),
+    LOG_INFO("[STALL] init: low-speed criterion DISABLED; "
+               "clear=%u.%uA bus + FOC IDLE, auto_clear=%ums\n",
+               (unsigned)(STALL_DEF_CLEAR_BUS_A10 / 10U),
+               (unsigned)(STALL_DEF_CLEAR_BUS_A10 % 10U),
                (unsigned)s_cfg.auto_clear_ms);
 
     /* 阈值单调性检查：高档阈值必须 >= 低档，否则高档永远先满足没意义 */
@@ -555,14 +415,6 @@ void motor_stall_clear(void)
     s_ctx.oc3_cnt = 0U;
     s_ctx.oc2_cnt = 0U;
     s_ctx.oc1_cnt = 0U;
-
-    s_ctx.low_seg_cnt     = 0U;
-    s_ctx.low_seg_samples = 0U;
-    s_ctx.low_seg_ok      = 0U;
-
-    s_ctx.gate_driving    = 0U;
-    s_ctx.gate_current    = 0U;
-    s_ctx.gate_not_ramping = 1U;
 
     /* 电机状态从 FAULT 恢复到 IDLE，允许再次按键执行。
      * 为什么要在这里做：需求是"松开手柄后故障清除，再次按下键则按

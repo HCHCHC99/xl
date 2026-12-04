@@ -34,7 +34,7 @@
 #define POS_V_MAX_RPM_INIT          PRT_FOC_POS_VMAX_INIT_RPM
 
 /* 位置模式速度环 iq 限幅，mA */
-#define POS_IQ_LIMIT_MA_INIT        PRT_FOC_POS_IQ_LIMIT_MA
+#define POS_IQ_LIMIT_MA_INIT        PRT_FOC_POS_IQ_LIMIT_PH_MA
 
 #define POS_DEADBAND_REV_INIT       PRT_FOC_POS_DB_REV
 

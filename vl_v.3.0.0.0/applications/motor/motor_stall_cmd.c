@@ -159,29 +159,16 @@ static void cmd_stall(int argc, char **argv)
         rt_kprintf("rpm=--- (speed not ready)\n");
     }
 
-    /* ---- 门控 ---- */
-    rt_kprintf("  gate: driving=%u current=%u not_ramping=%u  "
-               "(all 3 needed for LOW_RPM)\n",
-               (unsigned)ctx->gate_driving,
-               (unsigned)ctx->gate_current,
-               (unsigned)ctx->gate_not_ramping);
-
     /* ---- 电流三档计数器 ---- */
-    /* 注意：这里读不到 s_cfg（static），只能打印当前计数 + 换算倒计时。
-     * 为实现这一点，cfg 的副本通过 get_ctx 无法获得，
-     * 因此只打印计数；如需看阈值请用 t_cfg get stall_*。 */
+    /* 注意：这里读不到 s_cfg（static），只打印当前计数；
+     * 如需看阈值请用 t_cfg get stall_*。 */
     rt_kprintf("  oc counters (20kHz samples):\n");
     rt_kprintf("    oc3 cnt=%5u\n", (unsigned)ctx->oc3_cnt);
     rt_kprintf("    oc2 cnt=%5u\n", (unsigned)ctx->oc2_cnt);
     rt_kprintf("    oc1 cnt=%5u\n", (unsigned)ctx->oc1_cnt);
 
-    /* ---- 低速分段 ---- */
-    rt_kprintf("  low-rpm segments:\n");
-    rt_kprintf("    seg_ok=%u  (need N consecutive, see boot log)\n",
-               (unsigned)ctx->low_seg_ok);
-    rt_kprintf("    cur_seg: samples=%u  low_cnt=%u\n",
-               (unsigned)ctx->low_seg_samples,
-               (unsigned)ctx->low_seg_cnt);
+    rt_kprintf("  low-speed criterion: DISABLED (A 方案, 2026-12-04)\n");
+    rt_kprintf("  clear: bus < 2.0A and FOC IDLE\n");
 
     rt_kprintf("  tip: thresholds via 't_cfg get stall_oc3_a10'\n");
 }

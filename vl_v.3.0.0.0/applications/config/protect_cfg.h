@@ -15,6 +15,9 @@
  *
  *        单位约定：
  *          _A / _A10 / _V / _MV / _RPM / _MS / _X10 / _REV / _MA
+ *        电流域约定：
+ *          _PH_A / _PH_MA = 相电流（iu/iv/iw 或 d/q）
+ *          _BUS_A10       = 母线电流（CH3，0.1A）
  *******************************************************************************
  */
 
@@ -33,63 +36,63 @@
 /* ============================================================
  * 1. L1 FOC 过流保护（foc_protect.c）
  * ============================================================ */
-#define PRT_FOC_OC_FAST_A           60.0f
+#define PRT_FOC_OC_FAST_PH_A           60.0f
 #define PRT_FOC_OC_FAST_WIN_DEF     32u
 #define PRT_FOC_OC_FAST_WIN_MIN     8u
 #define PRT_FOC_OC_FAST_WIN_MAX     256u
 
-#define PRT_FOC_OC_SLOW_A           50.0f
+#define PRT_FOC_OC_SLOW_PH_A           50.0f
 #define PRT_FOC_OC_SLOW_WIN_DEF     256u
 #define PRT_FOC_OC_SLOW_WIN_MIN     32u
 #define PRT_FOC_OC_SLOW_WIN_MAX     1024u
 
 #define PRT_FOC_OC_SLOW_CONFIRM_MS  500u
-#define PRT_FOC_OC_RECOVER_A        1.5f
+#define PRT_FOC_OC_RECOVER_PH_A        1.5f
 #define PRT_FOC_OC_RECOVER_MS       200u
 #define PRT_FOC_OC_LATCH_TRIPS      3u
 #define PRT_FOC_OC_LATCH_RECOVER_MS 2000u
 #define PRT_FOC_OC_BLANK_MS         150u
 
 /* 运行期可调范围（P2 的 t_protect 校验用） */
-#define PRT_FOC_OC_FAST_A_MIN       30.0f
-#define PRT_FOC_OC_FAST_A_MAX       100.0f
-#define PRT_FOC_OC_SLOW_A_MIN       20.0f
-#define PRT_FOC_OC_SLOW_A_MAX       80.0f
+#define PRT_FOC_OC_FAST_PH_A_MIN       30.0f
+#define PRT_FOC_OC_FAST_PH_A_MAX       100.0f
+#define PRT_FOC_OC_SLOW_PH_A_MIN       20.0f
+#define PRT_FOC_OC_SLOW_PH_A_MAX       80.0f
 
 /* ============================================================
- * 2. L1 电机堵转保护（motor_stall.h）
+ * 2. L1 电机堵转保护（motor_stall.c）
+ *    仅保留三档母线过流；低速 36rpm/2.5s 判据已移除。
  * ============================================================ */
-#define PRT_FOC_STALL_OC3_A10       550u
+#define PRT_FOC_STALL_OC3_BUS_A10       550u
 #define PRT_FOC_STALL_OC3_MS        10u
-#define PRT_FOC_STALL_OC2_A10       520u
+#define PRT_FOC_STALL_OC2_BUS_A10       520u
 #define PRT_FOC_STALL_OC2_MS        100u
-#define PRT_FOC_STALL_OC1_A10       480u
+#define PRT_FOC_STALL_OC1_BUS_A10       480u
 #define PRT_FOC_STALL_OC1_MS        500u
-#define PRT_FOC_STALL_LOW_RPM       36u
-#define PRT_FOC_STALL_LOW_MS        2500u
-#define PRT_FOC_STALL_EN_MIN_A10    50u
-#define PRT_FOC_STALL_MOTOR_RATED_A10 370u
+#define PRT_FOC_STALL_MOTOR_RATED_BUS_A10 370u
 #define PRT_FOC_STALL_AUTO_CLEAR_MS 0u
+/* 故障自动清除：母线电流低于此值且 FOC 已回 IDLE */
+#define PRT_FOC_STALL_CLEAR_BUS_A10 20u
 
 /* ============================================================
  * 3. L1 环路限幅
  * ============================================================ */
 /* 电流环 */
 #define PRT_FOC_CL_VMAX_V           6.8f
-#define PRT_FOC_CL_IREF_MAX_A       50.0f
+#define PRT_FOC_CL_IREF_MAX_PH_A       50.0f
 #define PRT_FOC_CL_ITERM_MAX_V      3.5f
 
 /* 速度环 */
 #define PRT_FOC_SPD_MAX_RPM         2600.0f
 #define PRT_FOC_SPD_ACCEL_RPM_S     1000.0f
-#define PRT_FOC_SPD_IQ_LIMIT_MA     37000.0f
-#define PRT_FOC_SPD_ITERM_MAX_MA    37000.0f
+#define PRT_FOC_SPD_IQ_LIMIT_PH_MA     37000.0f
+#define PRT_FOC_SPD_ITERM_MAX_PH_MA    37000.0f
 
 /* 位置环 */
 #define PRT_FOC_POS_DEC_RPM_S       1000.0f
 #define PRT_FOC_POS_KD_RPM_PER_RPM  0.0f
 #define PRT_FOC_POS_VMAX_INIT_RPM   2500.0f
-#define PRT_FOC_POS_IQ_LIMIT_MA     37000.0f
+#define PRT_FOC_POS_IQ_LIMIT_PH_MA     37000.0f
 #define PRT_FOC_POS_DB_REV          0.5f
 #define PRT_FOC_POS_INPOS_RPM       10.0f
 #define PRT_FOC_POS_ERR_MAX_REV     3.0f
@@ -126,7 +129,7 @@
 #define PRT_AXIS_ACCEL_ABS          500
 #define PRT_AXIS_DEC_JOG            500
 #define PRT_AXIS_DEC_ABS            500
-#define PRT_AXIS_IQ_LIMIT_MA        37000
+#define PRT_AXIS_IQ_LIMIT_PH_MA        37000
 
 /* ============================================================
  * 5. L3 业务策略
