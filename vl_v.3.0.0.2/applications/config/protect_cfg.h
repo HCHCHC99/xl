@@ -87,6 +87,7 @@
 /* 速度环 */
 #define PRT_FOC_SPD_MAX_RPM         2600.0f
 #define PRT_FOC_SPD_ACCEL_RPM_S     1000.0f
+#define PRT_FOC_SPD_DECEL_RPM_S     1000.0f
 #define PRT_FOC_SPD_IQ_LIMIT_PH_MA     37000.0f
 #define PRT_FOC_SPD_ITERM_MAX_PH_MA    37000.0f
 
@@ -124,13 +125,27 @@
 #define PRT_AXIS_JOG_LEAD_STEP_MS   300u
 #define PRT_AXIS_JOG_LEAD_FULL_MS   800u
 
-/* 轴层速度/力矩默认值（当前实际值；目标值调整另立批次） */
+/* 轴层速度/力矩默认值 */
 #define PRT_AXIS_VMAX_JOG           2500
 #define PRT_AXIS_VMAX_ABS           2500
-#define PRT_AXIS_ACCEL_JOG          500
-#define PRT_AXIS_ACCEL_ABS          500
-#define PRT_AXIS_DEC_JOG            500
-#define PRT_AXIS_DEC_ABS            500
+
+/* 手动 jog 两阶段：
+ *   STEP：按下后 0~PRT_AXIS_JOG_LEAD_STEP_MS，目标固定 PRT_AXIS_STEP_X10
+ *         这段时间不追目标，保证短按严格走一步
+ *   CONT：超过分界仍按住，目标 = 当前角 ± 刹车距离，跑额定速度 */
+#define PRT_AXIS_STEP_X10           10      /* 1.0° 单步 */
+#define PRT_AXIS_ACCEL_JOG_STEP     500     /* STEP 阶段加速 rpm/s */
+#define PRT_AXIS_ACCEL_JOG_CONT     1000    /* CONT 阶段加速 rpm/s */
+#define PRT_AXIS_DEC_JOG            2500    /* 单步减速 rpm/s（需台架确认） */
+
+/* 一键 / 绝对移动 */
+#define PRT_AXIS_ACCEL_ABS          1000
+#define PRT_AXIS_DEC_ABS            1000
+
+/* 预测停车点余量：按当前速度算出的刹车距离再加 0.5°，
+ * 避免停在目标前反复蠕行 */
+#define PRT_AXIS_STOP_MARGIN_X10    5
+
 #define PRT_AXIS_IQ_LIMIT_PH_MA        37000
 
 /* ============================================================

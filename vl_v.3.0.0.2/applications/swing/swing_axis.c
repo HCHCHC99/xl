@@ -80,6 +80,12 @@
 #define AXIS_JOG_RPM            ((float)PRT_AXIS_VMAX_JOG)
 #define AXIS_ABS_RPM            ((float)PRT_AXIS_VMAX_ABS)
 #define AXIS_ABS_ACCEL_RPM_S    ((float)PRT_AXIS_ACCEL_ABS)
+#define AXIS_ABS_DEC_RPM_S      ((float)PRT_AXIS_DEC_ABS)
+#define AXIS_JOG_ACCEL_STEP_RPM_S  ((float)PRT_AXIS_ACCEL_JOG_STEP)
+#define AXIS_JOG_ACCEL_CONT_RPM_S  ((float)PRT_AXIS_ACCEL_JOG_CONT)
+#define AXIS_JOG_DEC_RPM_S      ((float)PRT_AXIS_DEC_JOG)
+#define AXIS_STEP_X10_DEF       ((int32_t)PRT_AXIS_STEP_X10)
+#define AXIS_STOP_MARGIN_X10    ((int32_t)PRT_AXIS_STOP_MARGIN_X10)
 
 typedef struct {
     swing_axis_state_t state;
@@ -95,6 +101,8 @@ typedef struct {
     uint8_t  stop_req;
     uint8_t  tick_div;
     uint8_t  manual_resume;     /* 【B1】手动接管一键：停稳后不锁闸，转 jog */
+    uint8_t  jog_phase;         /* 0=STEP 固定单步，1=CONT 连续 lead */
+    uint8_t  zero_stopped;      /* 本次按压已被过零截停，停止时不再改目标 */
     int32_t  zero_raw_x10;
     int32_t  abs_target_x10;
     int32_t  last_target_x10;
@@ -158,6 +166,15 @@ static void axis_ovr_load(void)
     if ((sys_config_get_i32(CFG_ID_AXIS_DEC_RPM_S, &v) == 0) && (v > 0)) {
         s_ovr.mask |= AXIS_OVR_DEC;
         s_ovr.dec = v;
+    }
+
+    if (s_ovr.mask != 0U) {
+        rt_kprintf("[Axis] loop ovr: mask=0x%X vmax=%ld accel=%ld dec=%ld iqlim=%ld\n",
+                   (unsigned)s_ovr.mask,
+                   (long)((s_ovr.mask & AXIS_OVR_VMAX)  ? s_ovr.vmax  : 0),
+                   (long)((s_ovr.mask & AXIS_OVR_ACCEL) ? s_ovr.accel : 0),
+                   (long)((s_ovr.mask & AXIS_OVR_DEC)   ? s_ovr.dec   : 0),
+                   (long)((s_ovr.mask & AXIS_OVR_IQLIM) ? s_ovr.iqlim : 0));
     }
 }
 
@@ -237,18 +254,12 @@ static void axis_commit_target(int32_t target_x10, const char *src)
     g_pos_target_rev     = axis_angle_to_rev(target_x10);
 }
 
-/* 动态步长：1.5 × (rpm/180) × 100ms；1500→1.25°，6500→5.42° */
+/* 短按单步：固定 PRT_AXIS_STEP_X10（默认 1.0°）。
+ * step_min/max 仅作为运行期边界，不再按速度动态放大，
+ * 否则 2500 rpm 时短按会变成 2.1° 以上。 */
 static int32_t axis_step_x10(void)
 {
-    float rpm = g_pos_v_max_rpm;
-    float step_deg;
-    int32_t step_x10;
-
-    if (rpm < 100.0f) {
-        rpm = 1500.0f;
-    }
-    step_deg = 1.5f * (rpm / 180.0f) * 0.1f;
-    step_x10 = (int32_t)(step_deg * 10.0f + 0.5f);
+    int32_t step_x10 = AXIS_STEP_X10_DEF;
 
     if (step_x10 < AXIS_STEP_MIN_X10) step_x10 = AXIS_STEP_MIN_X10;
     if (step_x10 > AXIS_STEP_MAX_X10) step_x10 = AXIS_STEP_MAX_X10;
@@ -256,25 +267,44 @@ static int32_t axis_step_x10(void)
 }
 
 /* 【B 方案 / 2026-12-01】刹车距离（筒角 x10）：
- *   d(电机圈) = v² / (120·dec)      ← 位置环包络 v = sqrt(120·dec·(d−db)) 反解
- *                                     （这里忽略 db：0.5 圈 ≈ 0.17° 筒角，量级可忽）
+ *   d(电机圈) = v² / (120·dec)
  *   筒角 x10  = d / 0.3
- * 位置环的 dec 会被钳到 g_spd_accel_rpm_s，这里取同一个实际值。 */
+ * 直接使用 g_pos_dec_rpm_s；加速/减速已拆开，不能再钳到 g_spd_accel_rpm_s，
+ * 否则 PRT_AXIS_DEC_JOG 设 2500 会被静默压回 500。 */
 static int32_t axis_brake_dist_x10(float rpm)
 {
     float dec = g_pos_dec_rpm_s;
-    float accel = g_spd_accel_rpm_s;
     float d_rev;
     float x10;
 
     if (dec < 1.0f) { dec = 1.0f; }
-    if ((accel > 0.0f) && (dec > accel)) { dec = accel; }   /* 与 foc_position_loop 一致 */
     if (rpm < 0.0f) { rpm = -rpm; }
 
     d_rev = (rpm * rpm) / (120.0f * dec);
     x10   = d_rev / 0.3f;
 
     if (x10 < (float)AXIS_STEP_MIN_X10) { x10 = (float)AXIS_STEP_MIN_X10; }
+    if (x10 > (float)AXIS_LEAD_MAX_X10) { x10 = (float)AXIS_LEAD_MAX_X10; }
+
+    return (int32_t)(x10 + 0.5f);
+}
+
+/* 停止用刹车距离：低速返回 0，不套用"至少一步"的下限。
+ * 松开/反向/双按时用它算预测停车点。 */
+static int32_t axis_stop_dist_x10(float rpm)
+{
+    float dec = g_pos_dec_rpm_s;
+    float d_rev;
+    float x10;
+
+    if (dec < 1.0f) { dec = 1.0f; }
+    if (rpm < 0.0f) { rpm = -rpm; }
+    if (rpm < 20.0f) { return 0; }
+
+    d_rev = (rpm * rpm) / (120.0f * dec);
+    x10   = d_rev / 0.3f;
+
+    if (x10 < 0.0f) { x10 = 0.0f; }
     if (x10 > (float)AXIS_LEAD_MAX_X10) { x10 = (float)AXIS_LEAD_MAX_X10; }
 
     return (int32_t)(x10 + 0.5f);
@@ -426,6 +456,7 @@ static uint8_t axis_zero_stop_guard(int32_t cur, int32_t *target)
         (void)Protect_SetBit(PRT_F_ZERO_STOP);
         *target = 0;
         s_ax.zero_armed   = 0U;
+        s_ax.zero_stopped = 1U;
         s_ax.stop_req     = 1U;
         return 0U;
     }
@@ -568,6 +599,7 @@ void swing_axis_init(void)
     /* H1-A 默认参数；客户可运行中改这些变量 */
     g_pos_v_max_rpm     = 2500.0f;      /* focmode 10 默认速度（原 1500） */
     g_spd_accel_rpm_s   = 1000.0f;
+    g_spd_decel_rpm_s   = 1000.0f;
     g_pos_dec_rpm_s     = 1000.0f;
 
     rt_kprintf("[Axis] init: H1-A manual position-loop jog (no per-start align)\n");
@@ -646,6 +678,7 @@ void swing_axis_prepare(uint8_t dir)
     /* 先按当前角刷新"越限禁向"：越上限禁右、越下限禁左 */
     axis_refresh_guard();
     s_ax.over_refused = 0U;     /* 新的一次按压，允许重新打印拒绝 */
+    s_ax.zero_stopped = 0U;     /* 新按压重新武装过零截停 */
 
     /* 【B1 / 2026-11-24】手动接管一键。
      * ------------------------------------------------------------
@@ -851,19 +884,20 @@ static void axis_enter_position(void)
         return;
     }
 
-    /* 【H1-B】按用途选速度档：
-     *   绝对目标（一键）→ 需求标称 2.4 r/min 筒速（电机 2600 rpm）
-     *   手动点动      → 1500 rpm（H1-A 实测约 3.4°/s，手感合适）
-     * 这两个值只影响位置环 vmax 与加减速，不改控制结构。 */
+    /* 【H1-B】按用途选速度档（当前默认 2500 rpm）：
+     *   绝对目标（一键）→ PRT_AXIS_VMAX_ABS
+     *   手动点动        → PRT_AXIS_VMAX_JOG
+     *   手动 STEP 用 500 rpm/s 柔和起步，CONT 用 1000 rpm/s 尽快到额定。 */
     if (s_ax.abs_mode != 0U) {
         g_pos_v_max_rpm   = AXIS_ABS_RPM;
         g_spd_accel_rpm_s = AXIS_ABS_ACCEL_RPM_S;
-        g_pos_dec_rpm_s   = AXIS_ABS_ACCEL_RPM_S;
+        g_pos_dec_rpm_s   = AXIS_ABS_DEC_RPM_S;
     } else {
         g_pos_v_max_rpm   = AXIS_JOG_RPM;
-        g_spd_accel_rpm_s = (float)PRT_AXIS_ACCEL_JOG;
-        g_pos_dec_rpm_s   = (float)PRT_AXIS_DEC_JOG;
+        g_spd_accel_rpm_s = AXIS_JOG_ACCEL_STEP_RPM_S;  /* STEP 阶段先用柔和加速 */
+        g_pos_dec_rpm_s   = AXIS_JOG_DEC_RPM_S;
     }
+    s_ax.jog_phase = 0U;
 
     /* 【2026-11-24 / 方案 A】覆盖值优先：只替换被 t_axis 设置过的项 */
     if ((s_ovr.mask & AXIS_OVR_VMAX) != 0U) {
@@ -878,6 +912,9 @@ static void axis_enter_position(void)
     if ((s_ovr.mask & AXIS_OVR_IQLIM) != 0U) {
         g_pos_iq_limit_ma = (float)s_ovr.iqlim;
     }
+
+    /* 速度环减速斜率必须与位置环规划减速同源，否则实际减速被旧值卡住 */
+    g_spd_decel_rpm_s = g_pos_dec_rpm_s;
 
     /* t_axis zero 的位置环零点请求，必须在 position 模式里消费一次；
      * 否则紧跟着写的绝对目标会被 zero_req 的 target=0 覆盖。 */
@@ -910,11 +947,31 @@ static void axis_update_target(void)
         return;     /* 绝对目标已设置，守到 stop */
     }
 
+    hold_ms = (uint32_t)((rt_tick_get() - s_ax.cmd_tick) *
+                         1000U / RT_TICK_PER_SECOND);
+
+    /* 两阶段 jog：
+     *   STEP 阶段目标已由 axis_set_initial_target() 固定为 1°，
+     *   这里直接返回，绝不能再按"当前角 ± lead"去追，否则短按会越走越多。 */
+    if (s_ax.jog_phase == 0U) {
+        if (hold_ms < AXIS_LEAD_STEP_MS) {
+            return;
+        }
+        s_ax.jog_phase = 1U;
+        /* 进入 CONT：允许用更快的加速跑到额定速度；
+         * 如果用户用 t_axis accel 显式覆盖，则尊重覆盖值。 */
+        if ((s_ovr.mask & AXIS_OVR_ACCEL) != 0U) {
+            g_spd_accel_rpm_s = (float)s_ovr.accel;
+        } else {
+            g_spd_accel_rpm_s = AXIS_JOG_ACCEL_CONT_RPM_S;
+        }
+        rt_kprintf("[Axis] jog -> CONT (hold=%lums, accel=%ld)\n",
+                   (unsigned long)hold_ms, (long)g_spd_accel_rpm_s);
+    }
+
     /* 【B 方案 / 2026-12-01】超前量按按压时长调度：
      * 短按 = 一步（微动）；长按 = 一个刹车距离（err 恒定 → 跑满 vmax）。
      * 注意目标每次都从"当前角"重算，所以 err 恒等于 lead，不会累积跑飞。 */
-    hold_ms = (uint32_t)((rt_tick_get() - s_ax.cmd_tick) *
-                         1000U / RT_TICK_PER_SECOND);
     lead = axis_lead_x10(hold_ms);
 
     cur = axis_tube_x10();
@@ -938,17 +995,13 @@ static void axis_update_target(void)
 /* ============================================================
  * 停止 / 故障
  * ============================================================ */
-/* 【2026-12-01 删除"松手重规划"】
- *
- * 原实现在停止时把目标改写成 `当前位置 ± 刹车距离`，试图让包络沿刹车曲线收口。
- * 实测证明它有害：
- *   按住时目标本来就是 `cur ± lead`（lead = 一个刹车距离），松手后不再更新，
- *   包络自然会减速到那个目标 —— 根本不需要再算一次。再算一次等于把目标
- *   从原落点"往回拉"，在高速、离目标还远的时候会明显停在半路：
- *   180° 往 0° 长按，在 30° 处一次 stop 就把目标改成 30 − 18.7 = 11.3°，
- *   轴停在那里再也到不了 0°。
- * 它还会覆盖有意设置的目标：过零截停刚把 target 钳到 0，紧接着就被改写。
- * 结论：缓停由 lead 保证，停止路径不再改目标。 */
+/* 【2026-12-05】停止目标策略：
+ *  - 绝对移动：保持原目标，不能半路改写（180°→0° 会在 11.3° 停住）；
+ *  - 手动 STEP：保持固定的 1° 目标；
+ *  - 手动 CONT：按当前实际速度和 g_pos_dec_rpm_s 算预测停车点，
+ *    目标 = 当前角 + 刹车距离 + 余量，只改写手动 jog；
+ *  - 过零截停：zero_stopped 置位后不再改写，避免覆盖 0° 目标。
+ * 这样不会继续跑到旧的 lead（例如长按左时目标 106°），而是按物理可停距离收口。 */
 
 /* 【2026-12-02】用绝对筒角对齐 ABZ 链零点（上电/故障恢复/标定后调用） */
 void swing_axis_sync_zero_from_abs(int32_t tube_abs_x10)
@@ -984,10 +1037,36 @@ void swing_axis_stop(void)
     }
 
     if (s_ax.state == SWING_AXIS_POSITION) {
-        /* 【2026-12-01】目标保持不动：它已经是"松手后正好刹停"的落点
-         *（按住时每 100 ms 更新为 cur ± lead，lead = 刹车距离）。
-         * 位置环沿 sqrt(120·dec·(|err|−db)) 包络自行减速（减死区后开方，
-         * 到死区边界指令连续趋于 0），滑行距离 = lead。 */
+        /* 【2026-12-05】手动 jog 长按中松开/反向/双按：
+         * 用"当前实际速度 + 当前 dec"算预测停车点，目标 = 当前角 + 刹车距离。
+         * 这样不会继续跑到旧的 lead（例如 103°），而是按物理可停的距离收口。
+         * 只对手动 CONT 生效：
+         *   - 短按 STEP 保持固定的 1° 目标；
+         *   - 绝对移动保持原目标；
+         *   - 过零截停已经把目标钳到 0，不再改写。 */
+        if ((s_ax.abs_mode == 0U) &&
+            (s_ax.jog_phase != 0U) &&
+            (s_ax.zero_stopped == 0U) &&
+            ((s_ax.dir == SWING_AXIS_DIR_LEFT) ||
+             (s_ax.dir == SWING_AXIS_DIR_RIGHT))) {
+            int32_t cur = axis_tube_x10();
+            int32_t d   = axis_stop_dist_x10(fabsf(g_spd_filt_rpm));
+            int32_t target;
+
+            if (d > 0) {
+                d += AXIS_STOP_MARGIN_X10;
+                target = (s_ax.dir == SWING_AXIS_DIR_LEFT) ? (cur - d) : (cur + d);
+            } else {
+                /* 已经接近静止：直接以当前位置为目标，避免低速蠕行到旧 lead */
+                target = cur;
+            }
+
+            /* 限位内才改写；越限/无基准时保持原目标 */
+            if (axis_admit_target(cur, s_ax.dir, &target) != 0U) {
+                axis_commit_target(target, "stop");
+            }
+        }
+
         s_ax.state = SWING_AXIS_STOPPING;   /* 走完最后一个增量再锁 */
         s_ax.stop_tick = rt_tick_get();
         return;
@@ -1320,15 +1399,16 @@ static void axis_ovr_show(void)
 {
     int32_t vmax_jog  = (s_ovr.mask & AXIS_OVR_VMAX)  ? s_ovr.vmax  : PDEF_AXIS_VMAX_JOG;
     int32_t vmax_abs  = (s_ovr.mask & AXIS_OVR_VMAX)  ? s_ovr.vmax  : PDEF_AXIS_VMAX_ABS;
-    int32_t accel_jog = (s_ovr.mask & AXIS_OVR_ACCEL) ? s_ovr.accel : PDEF_AXIS_ACCEL_JOG;
+    int32_t accel_step = PDEF_AXIS_ACCEL_JOG_STEP;
+    int32_t accel_jog = (s_ovr.mask & AXIS_OVR_ACCEL) ? s_ovr.accel : PDEF_AXIS_ACCEL_JOG_CONT;
     int32_t accel_abs = (s_ovr.mask & AXIS_OVR_ACCEL) ? s_ovr.accel : PDEF_AXIS_ACCEL_ABS;
     int32_t dec_jog   = (s_ovr.mask & AXIS_OVR_DEC)   ? s_ovr.dec   : PDEF_AXIS_DEC_JOG;
     int32_t dec_abs   = (s_ovr.mask & AXIS_OVR_DEC)   ? s_ovr.dec   : PDEF_AXIS_DEC_ABS;
     int32_t iqlim     = (s_ovr.mask & AXIS_OVR_IQLIM) ? s_ovr.iqlim : PDEF_AXIS_IQ_LIMIT_MA;
 
-    rt_kprintf("[Axis] loop: vmax jog=%ld abs=%ld rpm | accel jog=%ld abs=%ld rpm/s | dec jog=%ld abs=%ld rpm/s | iqlim=%ld mA\n",
+    rt_kprintf("[Axis] loop: vmax jog=%ld abs=%ld rpm | accel step=%ld jog=%ld abs=%ld rpm/s | dec jog=%ld abs=%ld rpm/s | iqlim=%ld mA\n",
                (long)vmax_jog, (long)vmax_abs,
-               (long)accel_jog, (long)accel_abs,
+               (long)accel_step, (long)accel_jog, (long)accel_abs,
                (long)dec_jog, (long)dec_abs, (long)iqlim);
     rt_kprintf("[Axis] override: mask=0x%X vmax=%ld iqlim=%ld accel=%ld dec=%ld (0=未覆盖)\n",
                (unsigned)s_ovr.mask,
@@ -1336,9 +1416,10 @@ static void axis_ovr_show(void)
                (long)((s_ovr.mask & AXIS_OVR_IQLIM) ? s_ovr.iqlim : 0),
                (long)((s_ovr.mask & AXIS_OVR_ACCEL) ? s_ovr.accel : 0),
                (long)((s_ovr.mask & AXIS_OVR_DEC)   ? s_ovr.dec   : 0));
-    rt_kprintf("[Axis] active now: vmax=%ld accel=%ld dec=%ld iqlim=%ld\n",
+    rt_kprintf("[Axis] active now: vmax=%ld accel=%ld dec=%ld speed_decel=%ld iqlim=%ld\n",
                (long)g_pos_v_max_rpm, (long)g_spd_accel_rpm_s,
-               (long)g_pos_dec_rpm_s, (long)g_pos_iq_limit_ma);
+               (long)g_pos_dec_rpm_s, (long)g_spd_decel_rpm_s,
+               (long)g_pos_iq_limit_ma);
 }
 
 static void axis_ovr_set(const char *name, int32_t val)

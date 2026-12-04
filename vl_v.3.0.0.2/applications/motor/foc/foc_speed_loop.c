@@ -35,6 +35,7 @@ volatile float g_spd_kp            = SPD_KP_INIT;
 volatile float g_spd_ki            = SPD_KI_INIT;
 volatile float g_spd_kd            = SPD_KD_INIT;
 volatile float g_spd_accel_rpm_s   = SPD_ACCEL_RPM_S_INIT;
+volatile float g_spd_decel_rpm_s   = SPD_DECEL_RPM_S_INIT;
 volatile float g_spd_iq_limit_ma   = SPD_IQ_LIMIT_MA_INIT;
 volatile float g_spd_iterm_max_ma  = SPD_ITERM_MAX_MA_INIT;
 volatile float g_spd_target_max_rpm = SPD_TARGET_MAX_RPM;
@@ -91,8 +92,22 @@ static void spd_win_clear(void)
     s_win_fill = 0u;
 }
 
-static float spd_ramp(float target, float current, float step)
+/* 加速/减速使用不同斜率：
+ *   |target| 比 |current| 大 → 加速，用 accel_step
+ *   |target| 比 |current| 小 → 减速，用 decel_step
+ * 过零换向时，跨过 0 之后 |target| 重新变大，自然切回 accel。 */
+static float spd_ramp(float target, float current,
+                      float accel_step, float decel_step)
 {
+    float step;
+    float at = (target  < 0.0f) ? -target  : target;
+    float ac = (current < 0.0f) ? -current : current;
+
+    if (at > ac) {
+        step = accel_step;
+    } else {
+        step = decel_step;
+    }
     if (step <= 0.0f) {
         return target;
     }
@@ -157,12 +172,13 @@ void Foc_Speed_Init(void)
     s_ready = true;
 
     rt_kprintf("[SPD] speed loop ready: div=%u kp_x10000=%ld ki_x10000=%ld "
-               "iq_lim_mA=%ld accel_rpm_s=%ld\r\n",
+               "iq_lim_mA=%ld accel_rpm_s=%ld decel_rpm_s=%ld\r\n",
                (unsigned)SPD_CTRL_DIV,
                (long)(g_spd_kp * 10000.0f),
                (long)(g_spd_ki * 10000.0f),
                (long)g_spd_iq_limit_ma,
-               (long)g_spd_accel_rpm_s);
+               (long)g_spd_accel_rpm_s,
+               (long)g_spd_decel_rpm_s);
 }
 
 /*=============================================================================
@@ -239,7 +255,6 @@ void Foc_Speed_Task20k(void)
     int32_t d;
     float   alpha;
     float   target;
-    float   step;
     float   iq_lim;
     float   iterm;
     float   bg;
@@ -331,8 +346,12 @@ void Foc_Speed_Task20k(void)
     if (target >  g_spd_target_max_rpm) target =  g_spd_target_max_rpm;
     if (target < -g_spd_target_max_rpm) target = -g_spd_target_max_rpm;
 
-    step = g_spd_accel_rpm_s * SPD_DT_S;
-    s_ramp_rpm = spd_ramp(target, s_ramp_rpm, step);
+    {
+        float accel_step = g_spd_accel_rpm_s * SPD_DT_S;
+        float decel_step = g_spd_decel_rpm_s * SPD_DT_S;
+
+        s_ramp_rpm = spd_ramp(target, s_ramp_rpm, accel_step, decel_step);
+    }
 
     out_ma = s_pid_spd.ops->calc(&s_priv_spd, s_filt_rpm, s_ramp_rpm,
                                  0.0f, 0.0f, SPD_DT_S);

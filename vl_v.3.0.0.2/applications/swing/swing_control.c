@@ -131,6 +131,24 @@ void swing_control_cancel_pending(void)
     hctx->rev_step = 0U;
 }
 
+/* 【2026-12-05】原始左右键（滤波前）：
+ *   双按       → 置 double_press，并清掉挂起重放；
+ *   两键全松   → 解除 double_press；
+ *   只剩一键   → 保持 double_press（它是双按的延续）。
+ * 停车逻辑据此区分"双按后松手"和"真正的短按"：
+ * 双按期间剩余键松开不补短步，避免多走一步。 */
+void swing_control_update_raw_keys(uint8_t left, uint8_t right)
+{
+    swing_context_t *hctx = &g_swing_obj.ctx;
+
+    if ((left != 0U) && (right != 0U)) {
+        hctx->double_press = 1U;
+        swing_control_cancel_pending();
+    } else if ((left == 0U) && (right == 0U)) {
+        hctx->double_press = 0U;
+    }
+}
+
 /* ============================================================
  * 查询接口
  * ============================================================ */

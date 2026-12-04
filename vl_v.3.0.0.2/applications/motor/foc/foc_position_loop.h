@@ -24,7 +24,7 @@
 /* 位置环执行周期：40 拍 = 2ms（20kHz） */
 #define POS_CTRL_DIV                (40u)
 
-/* 规划减速度，rpm/s（代码会自动取 min(g_spd_accel_rpm_s)） */
+/* 规划减速度，rpm/s（直接生效；速度环减速斜率 g_spd_decel_rpm_s 需同步） */
 #define POS_DEC_RPM_S_INIT          PRT_FOC_POS_DEC_RPM_S
 
 /* 速度阻尼增益，rpm/rpm；0 = 关闭 */

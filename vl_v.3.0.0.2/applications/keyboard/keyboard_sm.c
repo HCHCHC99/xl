@@ -462,10 +462,12 @@ static void _kb_sm_step(void)
     /* 【2026-12-03】左右同时按下 = 停止：
      * ① 运行中：滤波输出 0/0 → 触发 UP 事件 → 减速锁闸（原有行为）；
      * ② 停车窗口内：必须清掉"停稳后自动重放"的挂起请求，
-     *    否则双按之后车会按之前的挂起方向自己跑起来。 */
-    if (((mask & KB_LEFT) != 0U) && ((mask & KB_RIGHT) != 0U)) {
-        swing_control_cancel_pending();
-    }
+     *    否则双按之后车会按之前的挂起方向自己跑起来。
+     * 【2026-12-05】用原始键更新 double_press：
+     *    双按期间松手不补短步，两键全松后才解除保护。 */
+    swing_control_update_raw_keys(
+        ((mask & KB_LEFT)  != 0U) ? 1U : 0U,
+        ((mask & KB_RIGHT) != 0U) ? 1U : 0U);
 
     /* ---------- 【P3】三键同按：计数 + 一次性提示 ----------
      * 一键位已在 _kb_build_cmd() 里被清零，这里只负责统计与日志。

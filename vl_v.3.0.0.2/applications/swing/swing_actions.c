@@ -80,6 +80,20 @@ void swing_act_enter_idle(StateContext_t ctx)
         if (req != 0U) {
             uint8_t held = hctx->rev_held;
 
+            /* 【2026-12-05】反向短按 = 就地停，不补一步。
+             * 停车期间按反方向且已松开，只用于确认"停在这里"，
+             * 不能再反向走 1°；同方向短按才继续补一步。
+             * 双按场景已由 double_press 保护，不会走到这里补短步。 */
+            if ((held == 0U) && (req != hctx->stop_dir)) {
+                LOG_INFO("[Swing] opposite short: dir=%u stop_dir=%u -> stop only\n",
+                         (unsigned)req, (unsigned)hctx->stop_dir);
+                req = 0U;
+            }
+        }
+
+        if (req != 0U) {
+            uint8_t held = hctx->rev_held;
+
             /* 关键：重投事件会走到 enter_unlocking，那里按
              * cur_dir(优先) / pending_dir(回落) 取方向，
              * 所以先把方向塞回去，否则方向为 0 → 解锁后无法起步。 */
@@ -472,10 +486,26 @@ void swing_act_tick_locking(StateContext_t ctx)
     /* 【2026-12-03】停车/锁闸窗口内收到**任意方向**的按键都要接住，共四种情况：
      *   ① 长按反方向 → rev_dir=反向, rev_held=1 → 停稳后反向持续跑
      *   ② 长按同方向 → rev_dir=同向, rev_held=1 → 停稳后同向继续跑
-     *   ③ 短按反方向 → rev_dir=反向, rev_held=0 → 停稳后反向走一步
+     *   ③ 短按反方向 → rev_dir=反向, rev_held=0 → 只停车，不再反向补步
      *   ④ 短按同方向 → rev_dir=同向, rev_held=0 → 停稳后同向走一步
+     * 双按场景由 double_press 保护：松手不补短步，剩余键按住才长按重放。
      * 注意"同方向"也要接：操作员长按不松，说明它想继续走，不该停在原地。 */
-    if (hctx->cur_dir != 0U) {
+    if (hctx->double_press != 0U) {
+        /* 【2026-12-05】双按停车保护：
+         * 双按后松手不能再补"短按一步"，否则一次停车会多走一步。
+         * 只有停稳时剩余键仍按住，才按长按重放；要短步必须两键全松后重按。 */
+        if (hctx->cur_dir != 0U) {
+            if (hctx->rev_req != hctx->cur_dir) {
+                hctx->rev_req = hctx->cur_dir;
+                LOG_INFO("[Swing] double-press resume: dir=%u (held: continuous)\n",
+                         (unsigned)hctx->rev_req);
+            }
+            hctx->rev_held = 1U;
+        } else {
+            hctx->rev_req  = 0U;
+            hctx->rev_held = 0U;
+        }
+    } else if (hctx->cur_dir != 0U) {
         if (hctx->rev_req != hctx->cur_dir) {
             hctx->rev_req = hctx->cur_dir;
             LOG_INFO("[Swing] pending press: dir=%u (stop_dir=%u, during locking)\n",

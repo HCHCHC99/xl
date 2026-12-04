@@ -180,6 +180,8 @@ void Foc_Run_SetMode(foc_run_mode_t mode)
         Foc_CurrentLoop_Reset();
         Foc_Speed_ConfigCurrentLoop();
         Foc_Speed_Start();
+        /* 速度模式：默认加减速对称 */
+        g_spd_decel_rpm_s = g_spd_accel_rpm_s;
         break;
 
     case FOC_RUN_POSITION:
@@ -187,6 +189,9 @@ void Foc_Run_SetMode(foc_run_mode_t mode)
         Foc_Speed_ConfigCurrentLoop();
         Foc_Speed_Start();
         Foc_Position_Reset();
+        /* 位置模式：速度环减速斜率与位置环规划减速同源；
+         * axis_enter_position() 会按 jog/abs 再覆盖。 */
+        g_spd_decel_rpm_s = g_pos_dec_rpm_s;
         break;
 
     default:

@@ -81,6 +81,8 @@ void Foc_Position_Init(void)
     if ((sys_config_get_i32(CFG_ID_PROT_POS_DEC_RPM_S, &v) == 0) && (v > 0)) {
         g_pos_dec_rpm_s = (float)v;
     }
+    /* 速度环减速斜率必须与位置环规划减速一致，否则实际减速会被速度环卡住 */
+    g_spd_decel_rpm_s = g_pos_dec_rpm_s;
     v = 0;
     if ((sys_config_get_i32(CFG_ID_PROT_POS_KD_X1000, &v) == 0) && (v >= 0)) {
         g_pos_kd_rpm_per_rpm = (float)v / 1000.0f;
@@ -238,13 +240,12 @@ void Foc_Position_Task20k(void)
     if (err_max < 0.0f) {
         err_max = 0.0f;
     }
+    /* 减速只认 g_pos_dec_rpm_s。
+     * 速度环的减速斜率由 g_spd_decel_rpm_s 单独提供，并且必须与这里同步；
+     * 不再把 dec 钳到 accel，否则"单步加速 500 / 减速 2500"会被静默压回 500。 */
     dec = g_pos_dec_rpm_s;
     if (dec < 1.0f) {
         dec = 1.0f;
-    }
-    /* 规划减速度不得超过速度环目标斜坡，否则减速段会冲过目标 */
-    if ((g_spd_accel_rpm_s > 0.0f) && (dec > g_spd_accel_rpm_s)) {
-        dec = g_spd_accel_rpm_s;
     }
     kd = g_pos_kd_rpm_per_rpm;
     if (kd < 0.0f) {

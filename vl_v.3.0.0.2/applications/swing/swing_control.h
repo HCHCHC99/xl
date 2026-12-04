@@ -143,6 +143,12 @@ typedef struct {
      *   rev_step : 短按重放标志，等轴真正进 POSITION 后自动补一个 UP */
     uint8_t rev_held;
     uint8_t rev_step;
+
+    /* 【2026-12-05】双按保护：
+     * 1 = 本次操作出现过左右同时按下，且尚未两键全松。
+     * 双按导致停车后，剩余键在停车期间松开不再补"短按一步"，
+     * 只有停稳时仍按住才按长按重放；要短步必须两键全松后重新按。 */
+    uint8_t double_press;
 } swing_context_t;
 
 /* ============================================================
@@ -170,6 +176,11 @@ void swing_control_update_switch(uint8_t left, uint8_t right);
 /* 【2026-12-03】左右同时按下 = 停止：
  * 清掉"停稳后自动重放"的挂起请求，避免双按之后车又自己跑起来。 */
 void swing_control_cancel_pending(void);
+
+/* 【2026-12-05】原始左右键（滤波前）：
+ * 双按时置 double_press 并清挂起重放；两键全松才解除。
+ * 用于区分"双按松手"和"剩余键短按"，避免多补一步。 */
+void swing_control_update_raw_keys(uint8_t left, uint8_t right);
 
 swing_context_t* swing_control_get_context(void);
 

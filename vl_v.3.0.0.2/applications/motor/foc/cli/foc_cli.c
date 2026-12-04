@@ -469,6 +469,7 @@ static int foc_mode_set_param(const char *name, float val)
         if (rt_strcmp(name, "dec") == 0) {
             if (val < 1.0f) val = 1.0f;
             g_pos_dec_rpm_s = val;
+            g_spd_decel_rpm_s = val;   /* 速度环减速斜率同步，避免实际减速被卡在旧值 */
             return fm_ack("dec", g_pos_dec_rpm_s, 0);
         }
         if (rt_strcmp(name, "db") == 0) {

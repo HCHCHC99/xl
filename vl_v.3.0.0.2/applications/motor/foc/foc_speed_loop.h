@@ -37,6 +37,7 @@
 #define SPD_FF_DEADBAND_RPM         (2.0f)
 
 #define SPD_ACCEL_RPM_S_INIT        PRT_FOC_SPD_ACCEL_RPM_S
+#define SPD_DECEL_RPM_S_INIT        PRT_FOC_SPD_DECEL_RPM_S
 #define SPD_TARGET_MAX_RPM          PRT_FOC_SPD_MAX_RPM
 #define SPD_FB_ALPHA                (0.5f)
 #define SPD_ENC_DELTA_CLAMP         (36)
@@ -57,6 +58,7 @@ extern volatile float    g_spd_kp;
 extern volatile float    g_spd_ki;
 extern volatile float    g_spd_kd;
 extern volatile float    g_spd_accel_rpm_s;
+extern volatile float    g_spd_decel_rpm_s;
 extern volatile float    g_spd_iq_limit_ma;
 extern volatile float    g_spd_iterm_max_ma;
 extern volatile float    g_spd_target_max_rpm;
