@@ -102,7 +102,7 @@ typedef struct {
  *       旧固件读新 blob 会因 count > 96 被 :446 拒绝并回退默认值。
  *       即"降级刷旧固件会丢配置" —— 这是可接受的（不可能同时跑两版）。
  * ============================================================ */
-#define CFG_MAX_ITEMS       128U
+#define CFG_MAX_ITEMS       192U
 
 typedef struct {
     uint16_t   version;                 /* 表结构版本，仅诊断用 */
@@ -393,6 +393,37 @@ typedef enum {
 #define CFG_ID_AXIS_IQ_LIMIT_MA    0x0B0AU   /* 位置环 iq 限幅 mA */
 #define CFG_ID_AXIS_ACCEL_RPM_S    0x0B0BU   /* 加速度 rpm/s */
 #define CFG_ID_AXIS_DEC_RPM_S      0x0B0CU   /* 减速度 rpm/s */
+
+/* FOC 保护参数（P3）：全部进 MOTION 慢区，开机加载
+ * 浮点参数用 x100 / x1000 定点存储，应用层再还原。 */
+#define CFG_ID_PROT_OC_FAST_A_X100       0x0D01U
+#define CFG_ID_PROT_OC_FAST_WIN          0x0D02U
+#define CFG_ID_PROT_OC_SLOW_A_X100       0x0D03U
+#define CFG_ID_PROT_OC_SLOW_WIN          0x0D04U
+#define CFG_ID_PROT_OC_SLOW_CONFIRM_MS   0x0D05U
+#define CFG_ID_PROT_OC_RECOVER_A_X100    0x0D06U
+#define CFG_ID_PROT_OC_RECOVER_MS        0x0D07U
+#define CFG_ID_PROT_OC_LATCH_TRIPS       0x0D08U
+#define CFG_ID_PROT_OC_LATCH_RECOVER_MS  0x0D09U
+#define CFG_ID_PROT_OC_BLANK_MS          0x0D0AU
+
+#define CFG_ID_PROT_CL_VMAX_X100         0x0D0BU
+#define CFG_ID_PROT_CL_IREF_MAX_A_X100   0x0D0CU
+#define CFG_ID_PROT_CL_ITERM_MAX_X100    0x0D0DU
+
+#define CFG_ID_PROT_SPD_MAX_RPM          0x0D0EU
+#define CFG_ID_PROT_SPD_ACCEL_RPM_S      0x0D0FU
+#define CFG_ID_PROT_SPD_IQ_LIMIT_MA      0x0D10U
+#define CFG_ID_PROT_SPD_ITERM_MAX_MA     0x0D11U
+
+#define CFG_ID_PROT_POS_DEC_RPM_S        0x0D12U
+#define CFG_ID_PROT_POS_KD_X1000         0x0D13U
+#define CFG_ID_PROT_POS_VMAX_INIT_RPM    0x0D14U
+#define CFG_ID_PROT_POS_IQ_LIMIT_MA      0x0D15U
+#define CFG_ID_PROT_POS_DB_REV_X1000     0x0D16U
+#define CFG_ID_PROT_POS_INPOS_RPM        0x0D17U
+#define CFG_ID_PROT_POS_ERR_MAX_REV_X1000 0x0D18U
+#define CFG_ID_PROT_POS_LIMIT_REV        0x0D19U
 
 /* ============================================================
  * 8. API

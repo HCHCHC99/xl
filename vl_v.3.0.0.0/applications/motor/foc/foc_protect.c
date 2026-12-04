@@ -15,6 +15,7 @@
 #include "foc_control.h"
 #include "proc/foc_proc.h"
 #include "../../bsp/bsp_brake.h"
+#include "../../config/sys_config.h"   /* P3：保护参数从慢区加载 */
 
 #include <rtthread.h>
 
@@ -25,9 +26,9 @@
 /*=============================================================================
  * 环形缓冲区（单生产者 20kHz / 单消费者 1ms，无锁）
  *=============================================================================*/
-static volatile float    s_fast_buf[FP_FAST_LEN];
+static volatile float    s_fast_buf[FP_FAST_MAX];
 static volatile uint32_t s_fast_head = 0u;
-static volatile float    s_slow_buf[FP_SLOW_LEN];
+static volatile float    s_slow_buf[FP_SLOW_MAX];
 static volatile uint32_t s_slow_head = 0u;
 
 /*=============================================================================
@@ -76,16 +77,43 @@ static volatile int32_t  s_trip_log_state   = 0;
 static void Foc_Protect_RecoverTask(void);
 static void Foc_Protect_LoadCfgFromMacros(FocProtectCfg_t *cfg);
 
+/* P3：sys_config 覆盖，读不到/非法则回退 PRT_* 默认 */
+static uint16_t prot_cfg_u16(uint16_t id, uint16_t def)
+{
+    int32_t v = 0;
+
+    if ((sys_config_get_i32(id, &v) == 0) && (v > 0)) {
+        return (uint16_t)v;
+    }
+    return def;
+}
+
 static void Foc_Protect_LoadCfgFromMacros(FocProtectCfg_t *cfg)
 {
+    uint16_t x100;
+
     if (cfg == NULL) return;
 
-    cfg->i_fast_trip_a    = FP_I_FAST_TRIP_A;
-    cfg->i_slow_trip_a    = FP_I_SLOW_TRIP_A;
-    cfg->i_recover_a      = FP_I_RECOVER_A;
-    cfg->slow_confirm_ms  = FP_SLOW_CONFIRM_MS;
-    cfg->recover_delay_ms = FP_RECOVER_DELAY_MS;
-    cfg->latch_after_trips= (uint8_t)FP_LATCH_AFTER_TRIPS;
+    x100 = prot_cfg_u16(CFG_ID_PROT_OC_FAST_A_X100,
+                        (uint16_t)(FP_I_FAST_TRIP_A * 100.0f));
+    cfg->i_fast_trip_a = (float)x100 / 100.0f;
+
+    x100 = prot_cfg_u16(CFG_ID_PROT_OC_SLOW_A_X100,
+                        (uint16_t)(FP_I_SLOW_TRIP_A * 100.0f));
+    cfg->i_slow_trip_a = (float)x100 / 100.0f;
+
+    x100 = prot_cfg_u16(CFG_ID_PROT_OC_RECOVER_A_X100,
+                        (uint16_t)(FP_I_RECOVER_A * 100.0f));
+    cfg->i_recover_a = (float)x100 / 100.0f;
+
+    cfg->slow_confirm_ms  = prot_cfg_u16(CFG_ID_PROT_OC_SLOW_CONFIRM_MS,
+                                         (uint16_t)FP_SLOW_CONFIRM_MS);
+    cfg->recover_delay_ms = prot_cfg_u16(CFG_ID_PROT_OC_RECOVER_MS,
+                                         (uint16_t)FP_RECOVER_DELAY_MS);
+    cfg->latch_after_trips= (uint8_t)prot_cfg_u16(CFG_ID_PROT_OC_LATCH_TRIPS,
+                                                  (uint16_t)FP_LATCH_AFTER_TRIPS);
+    cfg->fast_win = prot_cfg_u16(CFG_ID_PROT_OC_FAST_WIN, (uint16_t)FP_FAST_LEN);
+    cfg->slow_win = prot_cfg_u16(CFG_ID_PROT_OC_SLOW_WIN, (uint16_t)FP_SLOW_LEN);
 }
 
 void Foc_Protect_GetDefaultCfg(FocProtectCfg_t *cfg)
@@ -99,6 +127,17 @@ void Foc_Protect_Init(const FocProtectCfg_t *cfg)
         s_cfg = *cfg;
     } else {
         Foc_Protect_LoadCfgFromMacros(&s_cfg);
+    }
+
+    /* 窗口长度合法性：0/越界回默认；快层不得大于慢层 */
+    if ((s_cfg.fast_win < 1u) || (s_cfg.fast_win > FP_FAST_MAX)) {
+        s_cfg.fast_win = FP_FAST_LEN;
+    }
+    if ((s_cfg.slow_win < 1u) || (s_cfg.slow_win > FP_SLOW_MAX)) {
+        s_cfg.slow_win = FP_SLOW_LEN;
+    }
+    if (s_cfg.fast_win > s_cfg.slow_win) {
+        s_cfg.fast_win = s_cfg.slow_win;
     }
 
     memset((void *)s_fast_buf, 0, sizeof(s_fast_buf));
@@ -135,6 +174,11 @@ void Foc_Protect_Init(const FocProtectCfg_t *cfg)
                (unsigned)s_cfg.slow_confirm_ms,
                (unsigned)s_cfg.latch_after_trips,
                (unsigned)FP_LATCH_AUTO_RECOVER_MS);
+    rt_kprintf("[PRT] cfg: fast_win=%u slow_win=%u (max %u/%u)\r\n",
+               (unsigned)s_cfg.fast_win,
+               (unsigned)s_cfg.slow_win,
+               (unsigned)FP_FAST_MAX,
+               (unsigned)FP_SLOW_MAX);
 }
 
 void Foc_Protect_Enable(void)  { s_enabled = 1u; }
@@ -154,10 +198,10 @@ void Foc_Protect_PushIsr(float iu, float iv, float iw)
     if (b > imax) imax = b;
     if (c > imax) imax = c;
 
-    s_fast_buf[s_fast_head & (FP_FAST_LEN - 1u)] = imax;
+    s_fast_buf[s_fast_head & (FP_FAST_MAX - 1u)] = imax;
     s_fast_head++;
 
-    s_slow_buf[s_slow_head & (FP_SLOW_LEN - 1u)] = imax;
+    s_slow_buf[s_slow_head & (FP_SLOW_MAX - 1u)] = imax;
     s_slow_head++;
 }
 
@@ -444,9 +488,9 @@ void Foc_Protect_Task1ms(void)
         return;
     }
 
-    /* 快层：最近 FP_FAST_LEN 点峰值 */
-    for (i = 0u; i < FP_FAST_LEN; i++) {
-        idx = (s_fast_head - 1u - i) & (FP_FAST_LEN - 1u);
+    /* 快层：最近 s_cfg.fast_win 点峰值 */
+    for (i = 0u; i < (uint32_t)s_cfg.fast_win; i++) {
+        idx = (s_fast_head - 1u - i) & (FP_FAST_MAX - 1u);
         if (s_fast_buf[idx] > fast_max) {
             fast_max = s_fast_buf[idx];
         }
@@ -460,12 +504,12 @@ void Foc_Protect_Task1ms(void)
         }
     }
 
-    /* 慢层：最近 FP_SLOW_LEN 点平均 */
-    for (i = 0u; i < FP_SLOW_LEN; i++) {
-        idx = (s_slow_head - 1u - i) & (FP_SLOW_LEN - 1u);
+    /* 慢层：最近 s_cfg.slow_win 点平均 */
+    for (i = 0u; i < (uint32_t)s_cfg.slow_win; i++) {
+        idx = (s_slow_head - 1u - i) & (FP_SLOW_MAX - 1u);
         slow_sum += s_slow_buf[idx];
     }
-    slow_avg = slow_sum / (float)FP_SLOW_LEN;
+    slow_avg = slow_sum / (float)s_cfg.slow_win;
     g_fp_slow_avg = slow_avg;
 
     if (g_fp_state == FP_STATE_NORMAL) {

@@ -13,6 +13,7 @@
 #include "foc_protect.h"     /* g_fp_state, FP_STATE_NORMAL */
 #include "foc_control.h"     /* g_fc_id / g_fc_iq */
 #include "cfg_foc_table.h"   /* FOC_CFG_PWM_FREQ */
+#include "../../config/sys_config.h"   /* P3：保护参数慢区加载 */
 
 #include <rtthread.h>
 
@@ -135,8 +136,23 @@ static void cl_set_iterm(float v)
  *=============================================================================*/
 void Foc_CurrentLoop_Init(void)
 {
+    int32_t v = 0;
+
     if (s_ready) {
         return;
+    }
+
+    v = 0;
+    if ((sys_config_get_i32(CFG_ID_PROT_CL_VMAX_X100, &v) == 0) && (v > 0)) {
+        g_cl_vmax_watch = (float)v / 100.0f;
+    }
+    v = 0;
+    if ((sys_config_get_i32(CFG_ID_PROT_CL_IREF_MAX_A_X100, &v) == 0) && (v > 0)) {
+        g_cl_iref_max = (float)v / 100.0f;
+    }
+    v = 0;
+    if ((sys_config_get_i32(CFG_ID_PROT_CL_ITERM_MAX_X100, &v) == 0) && (v >= 0)) {
+        g_cl_iterm_max_watch = (float)v / 100.0f;
     }
 
     if (g_cl_vmax_watch < 1.0f) {

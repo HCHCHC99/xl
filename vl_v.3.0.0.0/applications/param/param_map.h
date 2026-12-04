@@ -67,7 +67,7 @@ extern "C" {
 #define PARAM_FAST_MAX_ERASE_LIFE   10000U
 
 /* 单条记录上限 */
-#define PARAM_MAX_RECORD_SIZE       256U
+#define PARAM_MAX_RECORD_SIZE       320U
 
 /* 记录头/尾相对偏移（所有记录统一） */
 #define PARAM_REC_OFF_HEAD          0U
@@ -134,7 +134,7 @@ PARAM_STATIC_ASSERT(PARAM_SEC_DEVICE > 0U, sec_device_valid);
 /* ============================================================
  * 4. MOTION：电机 / PWM / 转速 / 堵转（24 项 sys_config）
  * ============================================================ */
-#define PARAM_MOTION_CFG_COUNT      24U
+#define PARAM_MOTION_CFG_COUNT      49U
 
 typedef struct {
     uint32_t head;

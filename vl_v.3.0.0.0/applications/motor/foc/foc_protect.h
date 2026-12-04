@@ -20,10 +20,11 @@
 extern "C" {
 #endif
 
-/* 缓冲区长度（必须是 2 的幂）
- * P1：仍按 DEF 长度静态分配；MAX 留给 P2 的运行期窗口。 */
+/* 缓冲区长度：按 MAX 静态分配，运行期长度在 cfg.fast_win/slow_win */
 #define FP_FAST_LEN             PRT_FOC_OC_FAST_WIN_DEF
 #define FP_SLOW_LEN             PRT_FOC_OC_SLOW_WIN_DEF
+#define FP_FAST_MAX             PRT_FOC_OC_FAST_WIN_MAX
+#define FP_SLOW_MAX             PRT_FOC_OC_SLOW_WIN_MAX
 
 /* 快层：短时冲击，窗口内峰值超限即触发
  * 判据 = 三相相电流 |iu|/|iv|/|iw| 的瞬时最大值（不是母线电流、不是 RMS） */
@@ -67,6 +68,8 @@ typedef struct {
     uint16_t slow_confirm_ms;
     uint16_t recover_delay_ms;
     uint8_t  latch_after_trips;
+    uint16_t fast_win;          /* 运行期窗口点数（<= FP_FAST_MAX） */
+    uint16_t slow_win;          /* 运行期窗口点数（<= FP_SLOW_MAX） */
 } FocProtectCfg_t;
 
 void Foc_Protect_GetDefaultCfg(FocProtectCfg_t *cfg);

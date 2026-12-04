@@ -59,6 +59,7 @@ extern volatile float    g_spd_kd;
 extern volatile float    g_spd_accel_rpm_s;
 extern volatile float    g_spd_iq_limit_ma;
 extern volatile float    g_spd_iterm_max_ma;
+extern volatile float    g_spd_target_max_rpm;
 extern volatile float    g_spd_ff_ma;
 extern volatile float    g_spd_back_gain;
 extern volatile float    g_spd_fb_alpha;

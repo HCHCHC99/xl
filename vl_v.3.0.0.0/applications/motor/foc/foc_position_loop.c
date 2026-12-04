@@ -12,6 +12,7 @@
 #include "core/foc_feedback.h"
 #include "cfg_motor.h"
 #include "cfg_foc_table.h"   /* FOC_CFG_PWM_FREQ */
+#include "../../config/sys_config.h"   /* P3：保护参数慢区加载 */
 
 #include <rtthread.h>
 
@@ -70,8 +71,43 @@ static float pos_read_rev(void)
  *=============================================================================*/
 void Foc_Position_Init(void)
 {
+    int32_t v = 0;
+
     if (s_ready) {
         return;
+    }
+
+    v = 0;
+    if ((sys_config_get_i32(CFG_ID_PROT_POS_DEC_RPM_S, &v) == 0) && (v > 0)) {
+        g_pos_dec_rpm_s = (float)v;
+    }
+    v = 0;
+    if ((sys_config_get_i32(CFG_ID_PROT_POS_KD_X1000, &v) == 0) && (v >= 0)) {
+        g_pos_kd_rpm_per_rpm = (float)v / 1000.0f;
+    }
+    v = 0;
+    if ((sys_config_get_i32(CFG_ID_PROT_POS_VMAX_INIT_RPM, &v) == 0) && (v > 0)) {
+        g_pos_v_max_rpm = (float)v;
+    }
+    v = 0;
+    if ((sys_config_get_i32(CFG_ID_PROT_POS_IQ_LIMIT_MA, &v) == 0) && (v > 0)) {
+        g_pos_iq_limit_ma = (float)v;
+    }
+    v = 0;
+    if ((sys_config_get_i32(CFG_ID_PROT_POS_DB_REV_X1000, &v) == 0) && (v >= 0)) {
+        g_pos_deadband_rev = (float)v / 1000.0f;
+    }
+    v = 0;
+    if ((sys_config_get_i32(CFG_ID_PROT_POS_INPOS_RPM, &v) == 0) && (v >= 0)) {
+        g_pos_v_inpos_rpm = (float)v;
+    }
+    v = 0;
+    if ((sys_config_get_i32(CFG_ID_PROT_POS_ERR_MAX_REV_X1000, &v) == 0) && (v >= 0)) {
+        g_pos_err_max_rev = (float)v / 1000.0f;
+    }
+    v = 0;
+    if ((sys_config_get_i32(CFG_ID_PROT_POS_LIMIT_REV, &v) == 0) && (v > 0)) {
+        g_pos_limit_rev = (float)v;
     }
 
     s_div_cnt        = 0u;

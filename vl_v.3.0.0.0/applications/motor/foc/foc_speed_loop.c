@@ -9,6 +9,7 @@
  */
 
 #include "foc_speed_loop.h"
+#include "../../config/sys_config.h"   /* P3：保护参数慢区加载 */
 #include "pid_ctrl.h"
 #include "foc_current_loop.h"
 #include "foc_control.h"
@@ -36,6 +37,7 @@ volatile float g_spd_kd            = SPD_KD_INIT;
 volatile float g_spd_accel_rpm_s   = SPD_ACCEL_RPM_S_INIT;
 volatile float g_spd_iq_limit_ma   = SPD_IQ_LIMIT_MA_INIT;
 volatile float g_spd_iterm_max_ma  = SPD_ITERM_MAX_MA_INIT;
+volatile float g_spd_target_max_rpm = SPD_TARGET_MAX_RPM;
 volatile float g_spd_ff_ma         = SPD_FF_MA_INIT;
 volatile float g_spd_back_gain     = 0.0f;
 volatile float g_spd_fb_alpha      = SPD_FB_ALPHA;
@@ -104,8 +106,27 @@ static float spd_ramp(float target, float current, float step)
  *=============================================================================*/
 void Foc_Speed_Init(void)
 {
+    int32_t v = 0;
+
     if (s_ready) {
         return;
+    }
+
+    v = 0;
+    if ((sys_config_get_i32(CFG_ID_PROT_SPD_MAX_RPM, &v) == 0) && (v > 0)) {
+        g_spd_target_max_rpm = (float)v;
+    }
+    v = 0;
+    if ((sys_config_get_i32(CFG_ID_PROT_SPD_ACCEL_RPM_S, &v) == 0) && (v > 0)) {
+        g_spd_accel_rpm_s = (float)v;
+    }
+    v = 0;
+    if ((sys_config_get_i32(CFG_ID_PROT_SPD_IQ_LIMIT_MA, &v) == 0) && (v > 0)) {
+        g_spd_iq_limit_ma = (float)v;
+    }
+    v = 0;
+    if ((sys_config_get_i32(CFG_ID_PROT_SPD_ITERM_MAX_MA, &v) == 0) && (v > 0)) {
+        g_spd_iterm_max_ma = (float)v;
     }
 
     if (pid_dev_init(&s_pid_spd, &s_priv_spd, PID_MODE_POSITION) != 0) {
@@ -115,9 +136,9 @@ void Foc_Speed_Init(void)
 
     (void)s_pid_spd.ops->set_param(&s_priv_spd, SPD_KP_INIT, SPD_KI_INIT, SPD_KD_INIT);
     (void)s_pid_spd.ops->set_limit(&s_priv_spd,
-                                   -SPD_IQ_LIMIT_MA_INIT,
-                                    SPD_IQ_LIMIT_MA_INIT, 0.0f);
-    (void)s_pid_spd.ops->set_iterm_limit(&s_priv_spd, SPD_ITERM_MAX_MA_INIT);
+                                   -g_spd_iq_limit_ma,
+                                    g_spd_iq_limit_ma, 0.0f);
+    (void)s_pid_spd.ops->set_iterm_limit(&s_priv_spd, g_spd_iterm_max_ma);
 
     s_div_cnt  = 0u;
     spd_win_clear();
@@ -307,8 +328,8 @@ void Foc_Speed_Task20k(void)
     (void)s_pid_spd.ops->set_aw_cond_thr(&s_priv_spd, g_spd_aw_cond_thr);
 
     target = g_spd_target_rpm;
-    if (target >  SPD_TARGET_MAX_RPM) target =  SPD_TARGET_MAX_RPM;
-    if (target < -SPD_TARGET_MAX_RPM) target = -SPD_TARGET_MAX_RPM;
+    if (target >  g_spd_target_max_rpm) target =  g_spd_target_max_rpm;
+    if (target < -g_spd_target_max_rpm) target = -g_spd_target_max_rpm;
 
     step = g_spd_accel_rpm_s * SPD_DT_S;
     s_ramp_rpm = spd_ramp(target, s_ramp_rpm, step);
