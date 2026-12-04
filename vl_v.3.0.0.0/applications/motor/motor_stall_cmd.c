@@ -41,7 +41,7 @@ static void stall_print_a10(const char *tag, int16_t a10)
                (int)(v / 10), (int)(v % 10));
 }
 
-/* 原因位 → 字符串 */
+/* 原因位 → 短名（RTT 只允许 ASCII/整型，阈值用 t_cfg 查，不要写死在字符串里） */
 static const char *stall_cause_str(uint8_t cause)
 {
     if (cause == STALL_CAUSE_NONE)
@@ -50,19 +50,15 @@ static const char *stall_cause_str(uint8_t cause)
     }
     if (cause & STALL_CAUSE_OC3)
     {
-        return "OC3(55A/10ms)";
+        return "OC3";
     }
     if (cause & STALL_CAUSE_OC2)
     {
-        return "OC2(50A/100ms)";
+        return "OC2";
     }
     if (cause & STALL_CAUSE_OC1)
     {
-        return "OC1(45A/500ms)";
-    }
-    if (cause & STALL_CAUSE_LOW_RPM)
-    {
-        return "LOW_RPM(36rpm/2.5s)";
+        return "OC1";
     }
     return "?";
 }
@@ -113,8 +109,9 @@ static void cmd_stall(int argc, char **argv)
     ctx = motor_stall_get_ctx();
 
     /* ---- 当前状态 ---- */
-    rt_kprintf("[t_stall] faulted=%u cause=%s triggers=%u\n",
+    rt_kprintf("[t_stall] faulted=%u cause=0x%02X (%s) triggers=%u\n",
                (unsigned)ctx->faulted,
+               (unsigned)ctx->cause,
                stall_cause_str(ctx->cause),
                (unsigned)ctx->trigger_count);
 
