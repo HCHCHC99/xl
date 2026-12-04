@@ -53,14 +53,12 @@
 #include "../mode/sys_caps.h"
 #include "../keyboard/keyboard_sm.h"   /* kb_calib_is_held */
 #include "../config/protect_cfg.h"       /* PRT_CAL_* */
+#include "../config/sys_config.h"        /* P4：CAL 参数从 SYSTEM 慢区覆盖 */
 
 /* ============================================================
  * 常量
  * ============================================================ */
-#define CALIB_PREP_WINDOW_MS    PRT_CAL_PREP_MS
-#define CALIB_EXEC_TIMEOUT_MS   PRT_CAL_EXEC_TIMEOUT_MS
 #define CALIB_RESULT_HOLD_MS    2000U   /* 成功绿 / 失败红 的停留时间 */
-#define CALIB_MAX_PER_BOOT      PRT_CAL_MAX_PER_BOOT
 
 /* ============================================================
  * 内部状态
@@ -72,6 +70,35 @@ static uint32_t s_exec_ms = 0U;
 static uint32_t s_hold_ms = 0U;
 static uint8_t  s_long_seen = 0U;       /* ARMED 中是否已收到长按 */
 static const char *s_reason = "-";
+
+/* P4：校准保护参数（SYSTEM 慢区 0x0E10~0x0E12），init 时加载一次 */
+static uint32_t s_prep_window_ms   = PRT_CAL_PREP_MS;
+static uint32_t s_exec_timeout_ms  = PRT_CAL_EXEC_TIMEOUT_MS;
+static uint32_t s_max_per_boot     = PRT_CAL_MAX_PER_BOOT;
+static char     s_reason_buf[32];
+
+static void calib_prot_load(void)
+{
+    int32_t v;
+
+    v = 0;
+    if ((sys_config_get_i32(CFG_ID_PROT_CAL_PREP_MS, &v) == 0) && (v > 0)) {
+        s_prep_window_ms = (uint32_t)v;
+    }
+    v = 0;
+    if ((sys_config_get_i32(CFG_ID_PROT_CAL_EXEC_TIMEOUT_MS, &v) == 0) && (v > 0)) {
+        s_exec_timeout_ms = (uint32_t)v;
+    }
+    v = 0;
+    if ((sys_config_get_i32(CFG_ID_PROT_CAL_MAX_PER_BOOT, &v) == 0) && (v > 0)) {
+        s_max_per_boot = (uint32_t)v;
+    }
+
+    rt_kprintf("[Calib] cfg: prep=%lums exec_to=%lums max_boot=%lu\r\n",
+               (unsigned long)s_prep_window_ms,
+               (unsigned long)s_exec_timeout_ms,
+               (unsigned long)s_max_per_boot);
+}
 
 /* ============================================================
  * 前置条件（TC-CAL-001）
@@ -88,8 +115,10 @@ static const char *calib_check_precondition(void)
     if ((sctx != RT_NULL) && (seq_engine_is_active(&sctx->engine) != 0U)) {
         return "onekey running";        /* TC-CAL-011：不打断一键 */
     }
-    if (s_count >= CALIB_MAX_PER_BOOT) {
-        return "count limit (2/boot)";
+    if (s_count >= s_max_per_boot) {
+        rt_snprintf(s_reason_buf, sizeof(s_reason_buf),
+                    "count limit (%u/boot)", (unsigned)s_max_per_boot);
+        return s_reason_buf;
     }
     if (vehicle_is_started() == 0U) {
         return "not started";
@@ -175,8 +204,8 @@ static void calib_enter_exec(void)
         calib_on_fail("foc refused");
         return;
     }
-    rt_kprintf("[Calib] EXEC: ENC_ALIGN started (attempt %u/%u)\n",
-               (unsigned)s_count, (unsigned)CALIB_MAX_PER_BOOT);
+    rt_kprintf("[Calib] EXEC: ENC_ALIGN started (attempt %u/%lu)\n",
+               (unsigned)s_count, (unsigned long)s_max_per_boot);
 }
 
 /* ============================================================
@@ -187,8 +216,11 @@ void calib_ctrl_init(void)
     s_state  = CALIB_ST_IDLE;
     s_count  = 0U;
     s_reason = "-";
-    rt_kprintf("[Calib] init: state machine ready (max %u/boot)\n",
-               (unsigned)CALIB_MAX_PER_BOOT);
+
+    calib_prot_load();
+
+    rt_kprintf("[Calib] init: state machine ready (max %lu/boot)\n",
+               (unsigned long)s_max_per_boot);
 }
 
 #define CALIB_CLICK_WINDOW_MS   3000U   /* 兜底窗口：远大于长按判定 2000ms + 帧延迟 100ms */
@@ -362,10 +394,11 @@ void calib_ctrl_tick_50ms(void)
 
     case CALIB_ST_PREP:
         s_prep_ms += 50U;
-        if (s_prep_ms >= CALIB_PREP_WINDOW_MS) {
+        if (s_prep_ms >= s_prep_window_ms) {
             s_state  = CALIB_ST_IDLE;
             s_reason = "prep timeout";
-            rt_kprintf("[Calib] PREP timeout (5s), back to IDLE\n");
+            rt_kprintf("[Calib] PREP timeout (%lums), back to IDLE\n",
+                       (unsigned long)s_prep_window_ms);
         }
         break;
 
@@ -378,7 +411,7 @@ void calib_ctrl_tick_50ms(void)
                 /* encoder_calib.c 的 moved==0 判无效路径会清 aligned */
                 calib_on_fail("align invalid (rotor not moved?)");
             }
-        } else if (s_exec_ms >= CALIB_EXEC_TIMEOUT_MS) {
+        } else if (s_exec_ms >= s_exec_timeout_ms) {
             Foc_Proc_Abort();
             calib_on_fail("exec timeout");
         }
@@ -469,8 +502,8 @@ static void t_calib_dump(void)
     rt_kprintf("======== CALIB ========\n");
     rt_kprintf("state      : %s (%u)\n",
                calib_ctrl_state_name(s_state), (unsigned)s_state);
-    rt_kprintf("count      : %u / %u (per boot)\n",
-               (unsigned)s_count, (unsigned)CALIB_MAX_PER_BOOT);
+    rt_kprintf("count      : %u / %lu (per boot)\n",
+               (unsigned)s_count, (unsigned long)s_max_per_boot);
     rt_kprintf("calibrated : %u  (is_calibrated)\n",
                (unsigned)g_sys_params.is_calibrated);
     rt_kprintf("aligned    : %u  (g_motor_is_aligned)\n",

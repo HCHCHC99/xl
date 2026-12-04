@@ -66,9 +66,14 @@ void     Protect_ClearBits(uint32_t fault_mask);
 
 uint32_t Protect_GetBits(void);
 uint8_t  Protect_GetLastFault(void);
+uint8_t  Protect_GetStopCount(void);      /* 累计停机次数（饱和到 255） */
+const char *Protect_BitName(uint8_t bit); /* 故障位短名（RTT/诊断） */
 
 /* 50ms 由 app_main 调用：打印新置位 */
 void     Protect_LogPoll(void);
+
+/* P4：t_protect 改 RAM 后，等安全态（FOC IDLE + 无流程 + 轴 IDLE）自动落盘 */
+void     Protect_AutoSavePoll(void);
 
 #ifdef __cplusplus
 }

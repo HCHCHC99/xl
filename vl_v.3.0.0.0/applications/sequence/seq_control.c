@@ -19,6 +19,7 @@
 #include "../lift/lift_control.h"
 #include "../vehicle/vehicle_control.h"   /* D-11：前置条件读实时启车状态 */
 #include "../service/sys_voltage.h"        /* A1：运行中欠压立即中止 */
+#include "../protect/protect_bits.h"       /* P4：序列超时/中止故障位 */
 #include <string.h>
 #include <stdlib.h>
 #include <rtthread.h>
@@ -27,6 +28,18 @@
  * 全局对象实例
  * ============================================================ */
 seq_control_t g_seq_obj;
+
+/* P4：把中止原因映射到统一故障位（0=超时 / 2=手动 / 其它=故障） */
+static void seq_protect_mark(uint8_t reason)
+{
+    if (reason == SEQ_ABORT_TIMEOUT) {
+        (void)Protect_SetBit(PRT_F_SEQ_TIMEOUT);
+    } else if (reason == SEQ_ABORT_USER) {
+        (void)Protect_SetBit(PRT_F_SEQ_ABORT_MANUAL);
+    } else {
+        (void)Protect_SetBit(PRT_F_SEQ_ABORT_FAULT);
+    }
+}
 
 /* ============================================================
  * 序列状态枚举（用于控制对象内部状态机）
@@ -499,6 +512,7 @@ void seq_control_update(void)
         if (seq_check_interrupt(sctx, &reason)) {
             rt_kprintf("[Seq] Interrupted (%s)\n", seq_abort_name(reason));
             sctx->abort_reason = reason;
+            seq_protect_mark(reason);
             seq_engine_abort(&sctx->engine);
             control_object_process(&g_seq_obj.base, SEQ_OBJ_EVT_ABORT);
             sctx->current_onekey = 0U;
@@ -520,6 +534,9 @@ void seq_control_update(void)
             rt_kprintf("[Seq] Abort reason: %s\n",
                        seq_abort_name(sctx->abort_reason));
         }
+        if (state == SEQ_STATE_ABORTED) {
+            seq_protect_mark(sctx->abort_reason);
+        }
         sctx->current_onekey = 0U;
         control_object_process(&g_seq_obj.base, SEQ_OBJ_EVT_FINISH);
     }
@@ -538,6 +555,7 @@ void seq_control_abort(uint8_t reason)
 
     sctx->abort_reason = reason;
     rt_kprintf("[Seq] Abort: %s\n", seq_abort_name(reason));
+    seq_protect_mark(reason);
 
     seq_engine_abort(&sctx->engine);
     control_object_process(&g_seq_obj.base, SEQ_OBJ_EVT_ABORT);

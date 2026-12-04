@@ -60,6 +60,7 @@ static volatile uint32_t s_protect_logged = 0u;
 static volatile uint8_t  s_protect_last   = 0xFFu;
 static volatile int32_t  s_protect_detail[32];
 static volatile uint8_t  s_mode_stop_pending = 0u;
+static volatile uint8_t  s_protect_stop_cnt = 0u;
 
 static void Foc_Protect_Trip(uint32_t fault);
 
@@ -181,6 +182,49 @@ void Foc_Protect_Init(const FocProtectCfg_t *cfg)
                (unsigned)FP_SLOW_MAX);
 }
 
+/* P4：sys_config 改动后的运行期热更新。
+ * 只换阈值/窗口并清确认计数，不动故障状态、不动使能与已采样缓冲。 */
+void Foc_Protect_ApplyCfg(void)
+{
+    FocProtectCfg_t cfg;
+
+    Foc_Protect_LoadCfgFromMacros(&cfg);
+
+    if ((cfg.fast_win < 1u) || (cfg.fast_win > FP_FAST_MAX)) {
+        cfg.fast_win = FP_FAST_LEN;
+    }
+    if ((cfg.slow_win < 1u) || (cfg.slow_win > FP_SLOW_MAX)) {
+        cfg.slow_win = FP_SLOW_LEN;
+    }
+    if (cfg.fast_win > cfg.slow_win) {
+        cfg.fast_win = cfg.slow_win;
+    }
+
+    /* 仅线程侧读写 s_cfg：用调度锁避免 MSH 改一半时 1ms 任务读走 */
+    rt_enter_critical();
+    s_cfg = cfg;
+    s_slow_confirm_cnt = 0u;
+    s_recover_cnt      = 0u;
+#if (FP_LATCH_AUTO_RECOVER_MS > 0u)
+    s_latched_recover_cnt = 0u;
+#endif
+    rt_exit_critical();
+
+    {
+        int32_t fx = (int32_t)(cfg.i_fast_trip_a * 100.0f + 0.5f);
+        int32_t sx = (int32_t)(cfg.i_slow_trip_a * 100.0f + 0.5f);
+        int32_t rx = (int32_t)(cfg.i_recover_a   * 100.0f + 0.5f);
+
+        rt_kprintf("[PRT] cfg applied: fast=%ld.%02ldA win=%u slow=%ld.%02ldA win=%u"
+                   " confirm=%ums rec=%ld.%02ldA/%ums\r\n",
+                   (long)(fx / 100), (long)(fx % 100), (unsigned)cfg.fast_win,
+                   (long)(sx / 100), (long)(sx % 100), (unsigned)cfg.slow_win,
+                   (unsigned)cfg.slow_confirm_ms,
+                   (long)(rx / 100), (long)(rx % 100),
+                   (unsigned)cfg.recover_delay_ms);
+    }
+}
+
 void Foc_Protect_Enable(void)  { s_enabled = 1u; }
 void Foc_Protect_Disable(void) { s_enabled = 0u; }
 
@@ -208,7 +252,7 @@ void Foc_Protect_PushIsr(float iu, float iv, float iw)
 /*=============================================================================
  * P2 统一故障位 / 停机原语
  *=============================================================================*/
-static const char *protect_name(uint8_t bit)
+const char *Protect_BitName(uint8_t bit)
 {
     switch (bit) {
     case 0:  return "OC_FAST";
@@ -266,6 +310,11 @@ static uint8_t protect_set_bit_ex(uint32_t fault_mask, int32_t detail)
     s_protect_bits = old | fault_mask;
 
     ret = (new_bits != 0u) ? 1u : 0u;
+    if (ret != 0u) {
+        if (s_protect_stop_cnt < 0xFFu) {
+            s_protect_stop_cnt++;
+        }
+    }
     tmp = new_bits;
     while (tmp != 0u) {
         bit = (uint8_t)__builtin_ctz(tmp);
@@ -322,6 +371,11 @@ uint8_t Protect_GetLastFault(void)
     return s_protect_last;
 }
 
+uint8_t Protect_GetStopCount(void)
+{
+    return s_protect_stop_cnt;
+}
+
 void Protect_LogPoll(void)
 {
     rt_base_t level;
@@ -341,7 +395,7 @@ void Protect_LogPoll(void)
         bit = (uint8_t)__builtin_ctz(tmp);
         rt_kprintf("[PRT] bit=%u name=%s layer=%s detail=%ld\r\n",
                    (unsigned)bit,
-                   protect_name(bit),
+                   Protect_BitName(bit),
                    protect_layer(bit),
                    (long)s_protect_detail[bit]);
         tmp &= ~(1UL << bit);

@@ -43,15 +43,15 @@
 #include "../protect/protect_bits.h"      /* 统一故障位 */
 #include "../service/input_sim.h"         /* g_bench_nolimit：测功模式放行限位/过零 */
 
-#define AXIS_TICK_MS            TCFG_AXIS_TICK_MS
-#define AXIS_TARGET_DIV         TCFG_AXIS_TARGET_DIV      /* 50ms * 2 = 100ms */
+#define AXIS_TICK_MS            (s_ax.tick_ms)
+#define AXIS_TARGET_DIV         (s_ax.target_div)      /* 50ms * 2 = 100ms */
 /* 【2026-11-24】与 swing_angle 的电子限位统一（-101.0°/+216.0°）。
  * 这里只约束"按键/一键"的目标；focmode 10 走 g_pos_limit_rev（±1e6 rev），
  * 不受本限位影响。越限时按键只能往回收（方向准入），见 axis_admit_target()。 */
-#define AXIS_LIMIT_LEFT_X10     PRT_AXIS_LIMIT_L_X10
-#define AXIS_LIMIT_RIGHT_X10    PRT_AXIS_LIMIT_R_X10
-#define AXIS_STEP_MIN_X10       PRT_AXIS_STEP_MIN_X10   /* 1.0 deg */
-#define AXIS_STEP_MAX_X10       PRT_AXIS_STEP_MAX_X10   /* 10.0 deg */
+#define AXIS_LIMIT_LEFT_X10     (s_ax.limit_l_x10)
+#define AXIS_LIMIT_RIGHT_X10    (s_ax.limit_r_x10)
+#define AXIS_STEP_MIN_X10       (s_ax.step_min_x10)   /* 1.0 deg */
+#define AXIS_STEP_MAX_X10       (s_ax.step_max_x10)   /* 10.0 deg */
 
 /* 【B 方案 / 2026-12-01】手动点动的"超前量"调度。
  *
@@ -64,14 +64,14 @@
  *
  * 单位换算：1 筒度 = 3 电机圈；1 x10 = 0.1 筒度 = 0.3 电机圈。
  *           所以 筒角x10 = 电机圈 / 0.3 = 电机圈 * 10/3。 */
-#define AXIS_LEAD_STEP_MS       TCFG_JOG_LEAD_STEP_MS    /* 前 300 ms 用原步长（微动） */
-#define AXIS_LEAD_FULL_MS       TCFG_JOG_LEAD_FULL_MS    /* 800 ms 后跑满刹车距离 */
-#define AXIS_LEAD_MAX_X10       PRT_AXIS_LEAD_MAX_X10    /* 超前量上限 50° */
+#define AXIS_LEAD_STEP_MS       (s_ax.jog_lead_step_ms)  /* 前 300 ms 用原步长（微动） */
+#define AXIS_LEAD_FULL_MS       (s_ax.jog_lead_full_ms)  /* 800 ms 后跑满刹车距离 */
+#define AXIS_LEAD_MAX_X10       (s_ax.lead_max_x10)      /* 超前量上限 50° */
 
 /* 过零截停"重新武装"阈值：离开 0° 超过该角度后，下一次接近 0° 才再次截停 */
-#define AXIS_ZERO_REARM_X10     PRT_AXIS_ZERO_REARM_X10  /* 10.0 deg（下限） */
+#define AXIS_ZERO_REARM_X10     (s_ax.zero_rearm_x10)    /* 10.0 deg（下限） */
 /* 在"刹车距离"之上再留的余量：阈值必须把钳位点整个包进去，见 axis_refresh_guard() */
-#define AXIS_ZERO_REARM_MARGIN_X10  PRT_AXIS_ZERO_REARM_MARGIN_X10  /* 5.0 deg */
+#define AXIS_ZERO_REARM_MARGIN_X10  (s_ax.zero_rearm_margin_x10)  /* 5.0 deg */
 
 /* 【H1-B】速度按用途分档：
  *   手动点动 = PRT_AXIS_VMAX_JOG（当前 2500 rpm）
@@ -98,6 +98,18 @@ typedef struct {
     int32_t  zero_raw_x10;
     int32_t  abs_target_x10;
     int32_t  last_target_x10;
+    int32_t  limit_l_x10;
+    int32_t  limit_r_x10;
+    int32_t  step_min_x10;
+    int32_t  step_max_x10;
+    int32_t  zero_rearm_x10;
+    int32_t  zero_rearm_margin_x10;
+    int32_t  lead_max_x10;
+    uint32_t tick_ms;
+    uint32_t target_div;
+    uint32_t stop_timeout_ms;
+    uint32_t jog_lead_step_ms;
+    uint32_t jog_lead_full_ms;
     uint32_t cmd_tick;
     uint32_t stop_tick;
 } swing_axis_ctx_t;
@@ -479,12 +491,72 @@ static void axis_refresh_guard(void)
 /* ============================================================
  * 初始化 / 状态
  * ============================================================ */
+/* P4：轴安全参数（SYSTEM 慢区 0x0E01~0x0E0C）。
+ * 先落 PRT 默认，再逐项用慢区覆盖；全部为 REQ_RESTART，只在 init 读一次。 */
+static void axis_prot_load(void)
+{
+    int32_t v;
+
+    s_ax.limit_l_x10           = PRT_AXIS_LIMIT_L_X10;
+    s_ax.limit_r_x10           = PRT_AXIS_LIMIT_R_X10;
+    s_ax.step_min_x10          = PRT_AXIS_STEP_MIN_X10;
+    s_ax.step_max_x10          = PRT_AXIS_STEP_MAX_X10;
+    s_ax.zero_rearm_x10        = PRT_AXIS_ZERO_REARM_X10;
+    s_ax.zero_rearm_margin_x10 = PRT_AXIS_ZERO_REARM_MARGIN_X10;
+    s_ax.lead_max_x10          = PRT_AXIS_LEAD_MAX_X10;
+    s_ax.jog_lead_step_ms      = PRT_AXIS_JOG_LEAD_STEP_MS;
+    s_ax.jog_lead_full_ms      = PRT_AXIS_JOG_LEAD_FULL_MS;
+    s_ax.tick_ms               = PRT_AXIS_TICK_MS;
+    s_ax.target_div            = PRT_AXIS_TARGET_DIV;
+    s_ax.stop_timeout_ms       = PRT_AXIS_STOP_TIMEOUT_MS;
+
+    v = 0; if (sys_config_get_i32(CFG_ID_PROT_AXIS_LIMIT_L_X10, &v) == 0) { s_ax.limit_l_x10 = v; }
+    v = 0; if (sys_config_get_i32(CFG_ID_PROT_AXIS_LIMIT_R_X10, &v) == 0) { s_ax.limit_r_x10 = v; }
+    v = 0; if (sys_config_get_i32(CFG_ID_PROT_AXIS_STEP_MIN_X10, &v) == 0) { s_ax.step_min_x10 = v; }
+    v = 0; if (sys_config_get_i32(CFG_ID_PROT_AXIS_STEP_MAX_X10, &v) == 0) { s_ax.step_max_x10 = v; }
+    v = 0; if (sys_config_get_i32(CFG_ID_PROT_AXIS_ZERO_REARM_X10, &v) == 0) { s_ax.zero_rearm_x10 = v; }
+    v = 0; if (sys_config_get_i32(CFG_ID_PROT_AXIS_ZERO_REARM_MARGIN_X10, &v) == 0) { s_ax.zero_rearm_margin_x10 = v; }
+    v = 0; if (sys_config_get_i32(CFG_ID_PROT_AXIS_LEAD_MAX_X10, &v) == 0) { s_ax.lead_max_x10 = v; }
+    v = 0; if (sys_config_get_i32(CFG_ID_PROT_AXIS_JOG_LEAD_STEP_MS, &v) == 0) { s_ax.jog_lead_step_ms = (uint32_t)v; }
+    v = 0; if (sys_config_get_i32(CFG_ID_PROT_AXIS_JOG_LEAD_FULL_MS, &v) == 0) { s_ax.jog_lead_full_ms = (uint32_t)v; }
+    v = 0; if (sys_config_get_i32(CFG_ID_PROT_AXIS_TICK_MS, &v) == 0) { s_ax.tick_ms = (uint32_t)v; }
+    v = 0; if (sys_config_get_i32(CFG_ID_PROT_AXIS_TARGET_DIV, &v) == 0) { s_ax.target_div = (uint32_t)v; }
+    v = 0; if (sys_config_get_i32(CFG_ID_PROT_AXIS_STOP_TIMEOUT_MS, &v) == 0) { s_ax.stop_timeout_ms = (uint32_t)v; }
+
+    /* 合法性收口：慢区数据可能来自旧固件，不能让 0/反序把状态机卡死 */
+    if (s_ax.limit_l_x10 > s_ax.limit_r_x10) {
+        int32_t t = s_ax.limit_l_x10;
+        s_ax.limit_l_x10 = s_ax.limit_r_x10;
+        s_ax.limit_r_x10 = t;
+    }
+    if (s_ax.step_min_x10 < 1) { s_ax.step_min_x10 = 1; }
+    if (s_ax.step_max_x10 < s_ax.step_min_x10) {
+        s_ax.step_max_x10 = s_ax.step_min_x10;
+    }
+    if (s_ax.lead_max_x10 < s_ax.step_max_x10) {
+        s_ax.lead_max_x10 = s_ax.step_max_x10;
+    }
+    if (s_ax.jog_lead_full_ms <= s_ax.jog_lead_step_ms) {
+        s_ax.jog_lead_full_ms = s_ax.jog_lead_step_ms + 1U;
+    }
+    if (s_ax.tick_ms == 0U)              { s_ax.tick_ms = PRT_AXIS_TICK_MS; }
+    if (s_ax.target_div == 0U)           { s_ax.target_div = PRT_AXIS_TARGET_DIV; }
+    if (s_ax.stop_timeout_ms == 0U)      { s_ax.stop_timeout_ms = PRT_AXIS_STOP_TIMEOUT_MS; }
+
+    rt_kprintf("[Axis] cfg: limit=%ld/%ld x10 step=%ld/%ld tick=%lums div=%lu stop_to=%lums\r\n",
+               (long)s_ax.limit_l_x10, (long)s_ax.limit_r_x10,
+               (long)s_ax.step_min_x10, (long)s_ax.step_max_x10,
+               (unsigned long)s_ax.tick_ms, (unsigned long)s_ax.target_div,
+               (unsigned long)s_ax.stop_timeout_ms);
+}
+
 void swing_axis_init(void)
 {
     memset(&s_ax, 0, sizeof(s_ax));
     s_ax.state      = SWING_AXIS_IDLE;
     s_ax.zero_armed = 1U;       /* 上电默认允许过零截停一次 */
 
+    axis_prot_load();           /* P4：轴安全参数（SYSTEM 慢区） */
     axis_ovr_load();            /* 位置环参数覆盖（慢区 0x0B09~0x0B0C） */
 
     /* H1-A 默认参数；客户可运行中改这些变量 */
@@ -1037,7 +1109,7 @@ void swing_axis_tick(void)
                            (long)axis_tube_x10());
             }
         } else if ((rt_tick_get() - s_ax.stop_tick) >=
-                   rt_tick_from_millisecond(TCFG_AXIS_STOP_TIMEOUT_MS)) {
+                   rt_tick_from_millisecond(s_ax.stop_timeout_ms)) {
             /* 位置环没有给出 in_pos（无电流环/编码器异常）：超时强制收口。
              * 接管也不能带着转去对齐 —— 放弃接管、锁闸，让操作员重按。 */
             (void)Protect_SetBit(PRT_F_STOP_TIMEOUT);

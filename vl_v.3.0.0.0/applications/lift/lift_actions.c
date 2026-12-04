@@ -11,6 +11,7 @@
 #include "framework/state_engine/sm_assert.h"
 #include "app_event.h"
 #include "valve_tx.h"
+#include "../protect/protect_bits.h"   /* P4：举升限位故障位 */
 #include <rtthread.h>
 
 /* 外部函数声明（在 lift_control.c 中实现） */
@@ -251,11 +252,13 @@ void lift_act_tick_check(StateContext_t ctx)
     if (cur_state == P_STATE_UP_RUNNING) {
         if (lift_angle_is_upper_limit(lift->lift_ptr)) {
             lift->hold_direction = 1;   /* 上升方向触发的限位 */
+            (void)Protect_SetBit(PRT_F_LIFT_LIMIT_UPPER);
             post_event(LIFT_EVT_LIMIT_REACHED_UPPER);
         }
     } else if (cur_state == P_STATE_DOWN_RUNNING) {
         if (lift_angle_is_lower_limit(lift->lift_ptr)) {
             lift->hold_direction = 0;   /* 下降方向触发的限位 */
+            (void)Protect_SetBit(PRT_F_LIFT_LIMIT_LOWER);
             post_event(LIFT_EVT_LIMIT_REACHED_LOWER);
         }
     }

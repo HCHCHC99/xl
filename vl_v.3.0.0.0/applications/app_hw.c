@@ -45,6 +45,7 @@ int app_hw_init(void)
     }
 
     /* 2. 回转轴刹车盘 */
+    bsp_brake_cfg_load();           /* P4：抱闸时间先从 SYSTEM 慢区覆盖 */
     ret = hw_brake_init(&g_swing_brake,
                         &g_swing_brake_cfg,
                         &g_bsp_brake_ops,

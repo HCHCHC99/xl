@@ -382,6 +382,8 @@ void app_main_thread_entry(void *param)
 
             /* 统一故障位打印：ISR 只置位，这里补 RTT */
             Protect_LogPoll();
+            /* P4：t_protect 改过保护参数后，FOC 回 IDLE 时自动落盘 */
+            Protect_AutoSavePoll();
 
 #if TEST_BENCH_MODE >= TEST_BENCH_MODE_AUTO
             /* 台架模式：上电自动满足台架前置（acc/母线/转速/举升/对齐/置零）。

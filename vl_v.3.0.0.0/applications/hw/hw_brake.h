@@ -182,7 +182,7 @@ extern const brake_provider_ops_t g_brake_provider_timer;
 /* ============================================================
  * 配置表
  * ============================================================ */
-extern const hw_brake_cfg_t g_swing_brake_cfg;
+extern hw_brake_cfg_t g_swing_brake_cfg;
 
 /**
  * @brief  补打中断上下文挂起的急停日志

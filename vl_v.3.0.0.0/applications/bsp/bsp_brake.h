@@ -27,6 +27,9 @@ extern hw_brake_t g_swing_brake;
 extern const hw_brake_ops_t g_bsp_brake_ops;
 extern bsp_brake_priv_t     g_bsp_brake_priv;
 
+/* P4：从 SYSTEM 慢区加载抱闸时间，init 前调用 */
+void bsp_brake_cfg_load(void);
+
 #ifdef __cplusplus
 }
 #endif

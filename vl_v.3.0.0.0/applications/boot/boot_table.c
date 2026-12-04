@@ -43,6 +43,7 @@ extern int  can_init(void);
 extern int  can_tx_init(void);
 extern int  status_tx_init(void);
 extern int  led_tx_init(void);
+extern int  protect_tx_init(void);      /* P4：0x18FF5858 调试帧 */
 extern int  sys_voltage_init(void);
 extern int  vehicle_state_init(void);
 extern int  acc_state_init(void);       /* 钥匙上电检测（PB0）*/
@@ -288,6 +289,7 @@ const boot_step_t g_boot_steps[] = {
     {"can_tx",           can_tx_init,          BOOT_LV_SERVICE,    BOOT_FATAL,    0, {"can"}},
     {"status_tx",        status_tx_init,       BOOT_LV_SERVICE,    BOOT_FATAL,    0, {"can_tx"}},
     {"led_tx",           led_tx_init,          BOOT_LV_SERVICE,    BOOT_FATAL,    0, {"can_tx"}},
+    {"protect_tx",       protect_tx_init,      BOOT_LV_SERVICE,    BOOT_FATAL,    0, {"can_tx"}},
     /* 彩色日志（2026-11-10）
      *
      * 为什么放这里：

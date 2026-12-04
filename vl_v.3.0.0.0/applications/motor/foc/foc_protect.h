@@ -74,6 +74,7 @@ typedef struct {
 
 void Foc_Protect_GetDefaultCfg(FocProtectCfg_t *cfg);
 void Foc_Protect_Init(const FocProtectCfg_t *cfg);
+void Foc_Protect_ApplyCfg(void);   /* P4：慢区改值后热更新（不清故障） */
 void Foc_Protect_Enable(void);
 void Foc_Protect_Disable(void);
 void Foc_Protect_PushIsr(float iu, float iv, float iw);

@@ -13,6 +13,7 @@
 #include "framework/state_engine/sm_assert.h"
 #include "app_event.h"
 #include "../config/sys_config.h"   /* P6：lift_hold_ms / 传感器阈值 */
+#include "../protect/protect_bits.h" /* P4：举升阀/传感器故障位 */
 #include "framework/state_engine/state_engine.h"
 #include <string.h>
 #include <rtthread.h>
@@ -155,6 +156,8 @@ static void vfb_publish(uint8_t ch, uint8_t confirmed)
 
     if (confirmed != 0U) {
         post_event(LIFT_EVT_VALVE_FAULT);
+        (void)Protect_SetBit((ch == 0U) ? PRT_F_VALVE_FAULT_UP
+                                        : PRT_F_VALVE_FAULT_DOWN);
         rt_kprintf("[VFB] %s valve fault confirmed\n", (ch == 0U) ? "up" : "down");
     } else if ((other == 0U) &&
                (s_vfb[0].raw == 0U) && (s_vfb[1].raw == 0U)) {
@@ -299,6 +302,7 @@ void lift_control_update_sensor_fault(uint8_t fault)
 
     if (!old_fault && fault) {
         post_event(LIFT_EVT_SENSOR_FAULT);
+        (void)Protect_SetBit(PRT_F_LIFT_SENSOR_FAULT);
     }
     if (old_fault && !fault) {
         post_event(LIFT_EVT_SENSOR_FAULT_CLEAR);

@@ -425,6 +425,26 @@ typedef enum {
 #define CFG_ID_PROT_POS_ERR_MAX_REV_X1000 0x0D18U
 #define CFG_ID_PROT_POS_LIMIT_REV        0x0D19U
 
+/* 轴 / 校准保护参数（P4）：进 SYSTEM 慢区 */
+#define CFG_ID_PROT_AXIS_LIMIT_L_X10        0x0E01U
+#define CFG_ID_PROT_AXIS_LIMIT_R_X10        0x0E02U
+#define CFG_ID_PROT_AXIS_STEP_MIN_X10       0x0E03U
+#define CFG_ID_PROT_AXIS_STEP_MAX_X10       0x0E04U
+#define CFG_ID_PROT_AXIS_ZERO_REARM_X10     0x0E05U
+#define CFG_ID_PROT_AXIS_ZERO_REARM_MARGIN_X10 0x0E06U
+#define CFG_ID_PROT_AXIS_LEAD_MAX_X10       0x0E07U
+#define CFG_ID_PROT_AXIS_JOG_LEAD_STEP_MS   0x0E08U
+#define CFG_ID_PROT_AXIS_JOG_LEAD_FULL_MS   0x0E09U
+#define CFG_ID_PROT_AXIS_TICK_MS            0x0E0AU
+#define CFG_ID_PROT_AXIS_TARGET_DIV         0x0E0BU
+#define CFG_ID_PROT_AXIS_STOP_TIMEOUT_MS    0x0E0CU
+#define CFG_ID_PROT_AXIS_BRAKE_UNLOCK_MS    0x0E0DU
+#define CFG_ID_PROT_AXIS_BRAKE_LOCK_MS      0x0E0EU
+#define CFG_ID_PROT_AXIS_BRAKE_TIMEOUT_MS   0x0E0FU
+#define CFG_ID_PROT_CAL_PREP_MS             0x0E10U
+#define CFG_ID_PROT_CAL_EXEC_TIMEOUT_MS     0x0E11U
+#define CFG_ID_PROT_CAL_MAX_PER_BOOT        0x0E12U
+
 /* ============================================================
  * 8. API
  * ============================================================ */
